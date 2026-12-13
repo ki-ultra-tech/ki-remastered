@@ -38,6 +38,8 @@ const game_t game_ki1 = {
     .power_p1 = 0x8bcbb, .power_full = 3, .power_name = "Breaker spark",
     .timer_tick = 0x884f8, .timer_ones = 0x884f9, .timer_tens = 0x884fa,
     .vars = 0x880000, .vars_len = 0x10000,
+    // found by recording which code wrote each pixel of a fight frame (v1.5d)
+    .blit = 0x880107a8, .blit_op = 0x3c108800, .blit_palette = 0x90000,
 
     // found by changing the difficulty in the game's operator menu (both versions)
     .adj_data = 0x1a00, .adj_len = 512, .adj_difficulty = 0x1a18,

@@ -65,6 +65,11 @@ typedef struct {
     int power_full;
     const char *power_name;
     uint32_t vars, vars_len;    // range of game variables for netplay's quick check
+    // The sprite blitter (sprites.c): the code address the game jumps to to
+    // draw one compressed sprite, its first instruction (checked before
+    // hooking it), and where the 128-colour palette it draws with is copied
+    // before each draw (an offset into ram2). blit 0 = not known.
+    uint32_t blit, blit_op, blit_palette;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

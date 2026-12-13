@@ -35,6 +35,7 @@
 #include "training.h"
 #include "launch.h"
 #include "picker.h"
+#include "sprites.h"
 #include "version.h"
 
 #define CPU_HZ        100000000
@@ -866,6 +867,7 @@ int main(int argc, char **argv)
     cpu_reset();
     rec_init();
     hook_debug_init();
+    sprites_debug_init();
     if (getenv("KI2_LOAD_MODULE")) {        // testing: a module built by hand
         char err[512];
         if (!rec_build_load_file(getenv("KI2_LOAD_MODULE"), err, sizeof err)) fprintf(stderr, "%s\n", err);

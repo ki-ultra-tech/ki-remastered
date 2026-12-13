@@ -38,6 +38,7 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
 | Translated code: dispatcher, maps | `rec.c/h` |
 | The translator (MIPS to C), used at run time | `recomp.c/h` (`tools/recomp.py` is the original) |
 | Read-only hooks on jumps into chosen game addresses (for an HD renderer's display list), call counting | `hooks.c/h` |
+| What the sprite blitter draws (`KI2_SPRITES`), the sprite format; `tools/sprites.py` makes PNGs of it | `sprites.c/h` |
 | Contract between program and translated code | `rec_abi.h`, `rec_gen.h` |
 | First-run build and cache | `rec_build.c/h`; `rec_none.c` = no linked-in code |
 | Save states, rewind, run-ahead | `state.c/h` |
@@ -263,9 +264,12 @@ game-derived), `KI2_CONSOLE` (Windows: log to the console instead of
 `KI2_TRAINING=N` applies training mode headless from frame N,
 `KI2_POKE=F:OFFSET:VALUE,...` writes a byte of ram2 (hex) before frame F, `KI2_SWITCH_TEST=N:V`
 switches to game version V after N frames (must equal a fresh start).
-`KI2_HOOK_LOG=ADDR,...` prints every arrival at those addresses (frame, a0-a3, ra, sp),
+`KI2_HOOK_LOG=ADDR,...` prints every arrival at those addresses (frame, a0-a3, ra, sp; every register with `KI2_HOOK_REGS=1`),
 `KI2_CALLS=FILE` writes every call target with its count, most called first, at exit
 (both for finding the games' draw routines).
+`KI2_SPRITES=DIR` writes every call of the sprite blitter (profile `blit`) to `DIR/draws.txt`
+and each sprite and palette it draws to `DIR`; `tools/sprites.py DIR` makes PNGs of them.
+They are the game's art (never commit them).
 `KI2_VIRTUAL_PADS="Name,Name,?Name"` attaches SDL virtual gamepads at startup, in that order
 (`?`: a plain joystick with no gamepad layout), to test controller assignment without devices.
 

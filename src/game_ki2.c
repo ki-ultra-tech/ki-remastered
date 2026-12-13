@@ -36,6 +36,8 @@ const game_t game_ki2 = {
     .power_p1 = 0x7fbeb5, .power_full = 192, .power_name = "Super meter full",   // the game caps it at 192; 0x7fbeb4 is the bar shown, catching up
     .timer_tick = 0x7f7a10, .timer_ones = 0x7f7a11, .timer_tens = 0x7f7a12,
     .vars = 0x7f0000, .vars_len = 0x10000,
+    // found by recording which code wrote each pixel of a fight frame (v1.4)
+    .blit = 0x88017bc8, .blit_op = 0x0003cc02, .blit_palette = 0x90000,
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited
