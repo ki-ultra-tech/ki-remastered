@@ -94,6 +94,8 @@ static void build_table(void)
     add_str("video", "shader_params", cfg.shader_params, "", "adjusted shader parameters (set from the menu)");
     add("video", "filter", T_ENUM, &cfg.filter, "sharp",
         "sharp (crisp pixels), smooth (sharpened bicubic), scanlines, crt (scanlines, mask, curvature)", filter_names);
+    add("video", "hd_sprites", T_BOOL, &cfg.hd_sprites, "no",
+        "draw the sprites from an HD pack made on this PC (hd/ki1 or hd/ki2 here; see tools/upscale.py)", 0);
     add("video", "pacing", T_ENUM, &cfg.pacing, "auto",
         "audio: original 58.96 Hz timed by the sound card; vsync: tear-free, one frame per refresh on"
         " ~60 Hz displays (smooth, game runs 1.7% fast), timed by the clock on others; auto: vsync on ~60 Hz displays, else audio",

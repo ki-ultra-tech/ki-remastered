@@ -68,8 +68,11 @@ typedef struct {
     // The sprite blitter (sprites.c): the code address the game jumps to to
     // draw one compressed sprite, its first instruction (checked before
     // hooking it), and where the 128-colour palette it draws with is copied
-    // before each draw (an offset into ram2). blit 0 = not known.
-    uint32_t blit, blit_op, blit_palette;
+    // before each draw (an offset into ram2). blit_dest: what says which
+    // framebuffer it draws into, a pointer to it, or (!blit_dest_ptr) a byte
+    // whose bit 0 picks the one at 0x58000. blit 0 = not known.
+    uint32_t blit, blit_op, blit_palette, blit_dest;
+    bool blit_dest_ptr;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

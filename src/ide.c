@@ -118,6 +118,8 @@ uint8_t *ide_tracked(void) { return tracked; }
 const char *ide_chd_sha1(void) { return chd ? chd_sha1_hex : NULL; }
 uint64_t ide_image_size(void) { return d.size; }
 
+void ide_read_image(uint64_t off, void *dst, size_t n) { image_read(off, dst, n); }
+
 static void read_sector(uint32_t lba, void *dst)
 {
     uint64_t off = (uint64_t)lba * 512;

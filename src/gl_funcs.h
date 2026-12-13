@@ -72,7 +72,8 @@
     X(void, glDeleteFramebuffers, (GLsizei, const GLuint *)) \
     X(void, glBindFramebuffer, (GLenum, GLuint)) \
     X(void, glFramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
-    X(GLenum, glCheckFramebufferStatus, (GLenum))
+    X(GLenum, glCheckFramebufferStatus, (GLenum)) \
+    X(void, glReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *))
 
 #define GL_DECLARE_EXTERN(ret, name, args) extern ret (APIENTRY *p_##name) args;
 GL_FUNCS(GL_DECLARE_EXTERN)

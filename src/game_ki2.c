@@ -38,6 +38,7 @@ const game_t game_ki2 = {
     .vars = 0x7f0000, .vars_len = 0x10000,
     // found by recording which code wrote each pixel of a fight frame (v1.4)
     .blit = 0x88017bc8, .blit_op = 0x0003cc02, .blit_palette = 0x90000,
+    .blit_dest = 0x37d18, .blit_dest_ptr = true,
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited

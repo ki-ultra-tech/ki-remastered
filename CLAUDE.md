@@ -38,7 +38,8 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
 | Translated code: dispatcher, maps | `rec.c/h` |
 | The translator (MIPS to C), used at run time | `recomp.c/h` (`tools/recomp.py` is the original) |
 | Read-only hooks on jumps into chosen game addresses (for an HD renderer's display list), call counting | `hooks.c/h` |
-| What the sprite blitter draws (`KI2_SPRITES`), the sprite format; `tools/sprites.py` makes PNGs of it | `sprites.c/h` |
+| What the sprite blitter draws (`KI2_SPRITES`), the sprite format, `--extract-sprites` (every sprite on the disk image); `tools/sprites.py` makes PNGs of it | `sprites.c/h` |
+| HD sprites: per-framebuffer draw lists, erasing the drawn sprites, the GL side that redraws them from a pack (`video.hd_sprites`); `tools/upscale.py` makes packs on the player's machine | `hd.c/h`, `hd_gl.c` |
 | Contract between program and translated code | `rec_abi.h`, `rec_gen.h` |
 | First-run build and cache | `rec_build.c/h`; `rec_none.c` = no linked-in code |
 | Save states, rewind, run-ahead | `state.c/h` |
@@ -270,6 +271,12 @@ switches to game version V after N frames (must equal a fresh start).
 `KI2_SPRITES=DIR` writes every call of the sprite blitter (profile `blit`) to `DIR/draws.txt`
 and each sprite and palette it draws to `DIR`; `tools/sprites.py DIR` makes PNGs of them.
 They are the game's art (never commit them).
+`KI2_HD=PACK` draws HD sprites from a pack anywhere (`video.hd_sprites` uses `hd/<game>/`);
+`KI2_HD_SHOT=F1,F2,...` in headless runs writes `hd_<F>.png` at 3840x2160 (offscreen GL) and `frame_<F>.ppm`;
+`KI2_HD_WAIT=1` loads all art at once instead of on the worker thread, `KI2_HD_BUDGET_MB` the GPU memory for art (1024),
+`KI2_HD_STATS=1` prints how many sprites were drawn in HD every 120 presented frames.
+The emulation never reads anything of the HD code: the regression hash is the same with it on.
+Packs, extracted sprites and HD screenshots are the game's art: never commit them.
 `KI2_VIRTUAL_PADS="Name,Name,?Name"` attaches SDL virtual gamepads at startup, in that order
 (`?`: a plain joystick with no gamepad layout), to test controller assignment without devices.
 

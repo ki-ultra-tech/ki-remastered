@@ -43,20 +43,23 @@ def decode_rle(data):
                 x += (c & 7) + 1
             p += 1              # the zero (a row may end without one)
         p = end
-        rows.append((px, [False] * w))
+        rows.append((px, [0] * w))
     rows.reverse()
     return (ox, oy, w, h), rows
 
 
 def decode(data):
     """The plain format (modes 0, shadows 0x30-0x50, translucent 0x90): rows of
-    palette offsets (None = transparent) and blend flags, top row first."""
+    palette offsets (None = transparent) and blends, top row first. A blend is 0
+    for a solid pixel, else how much of the sprite's colour the pixel keeps over
+    what is under it (0.25, 0.5 or 0.75: the run's first or last pixel, edge
+    smoothing)."""
     ox, oy, w, h = struct.unpack_from('<4h', data)
     rows, p = [], 8
     for _ in range(h):
         end = p + data[p]
         p += 1
-        px, blend, x = [None] * w, [False] * w, 0
+        px, blend, x = [None] * w, [0] * w, 0
         while p < end:
             flags, skip, count = struct.unpack_from('<bBB', data, p)
             p += 3
@@ -64,10 +67,10 @@ def decode(data):
             for i in range(count):
                 if 0 <= x + i < w:
                     px[x + i] = data[p + i]
+            if count and flags & 0x30 and 0 <= x + count - 1 < w:
+                blend[x + count - 1] = (flags >> 4 & 3) / 4
             if count and flags & 6 and 0 <= x < w:
-                blend[x] = True
-            if count and (flags >> 2) & 6 and 0 <= x + count - 1 < w:
-                blend[x + count - 1] = True
+                blend[x] = (flags >> 1 & 3) / 4
             p += count
             x += count
         rows.append((px, blend))
@@ -76,7 +79,8 @@ def decode(data):
 
 
 def rgb555(c):
-    return ((c >> 10 & 31) * 255 // 31, (c >> 5 & 31) * 255 // 31, (c & 31) * 255 // 31)
+    """The games' colours: red in the low bits."""
+    return ((c & 31) * 255 // 31, (c >> 5 & 31) * 255 // 31, (c >> 10 & 31) * 255 // 31)
 
 
 def write_png(path, w, h, rgba_rows):

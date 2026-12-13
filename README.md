@@ -304,6 +304,28 @@ shaders-lola` regenerates it.
 
 Without OpenGL the game falls back to plain SDL drawing (sharp or smooth).
 
+### HD sprites (experimental)
+
+The fighters, their effects and the scoreboard can be drawn from upscaled
+art at your display's full resolution, 4K included, over the original
+backgrounds. The art is made on your PC from your own game files, and stays
+there: nothing of the game is downloaded or shipped. You need Python 3 with
+numpy and Pillow, and for real detail an AI upscaler,
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases) (the
+`realesrgan-ncnn-vulkan` program for your system; it runs on the GPU).
+
+    ultracombo --game ki1 --extract-sprites sprites-ki1
+    python3 tools/upscale.py sprites-ki1 hd/ki1 --upscaler PATH/realesrgan-ncnn-vulkan
+
+The pack goes in `hd/ki1` or `hd/ki2` beside the program (in the data
+folder), and `hd_sprites = yes` in the `[video]` section turns it on. Each
+sprite keeps the game's colours as they change (fades, flashes, costumes).
+Shadows, glows and see-through effects are still drawn as before, and a
+sprite whose art hasn't loaded yet shows the original until it has. It
+doesn't apply while a shader preset is on. `--only-captured` with
+`--capture DIR` (folders recorded with `KI2_SPRITES=DIR`) limits the pack to
+the characters seen in a recording, for a quick test.
+
 ## Training mode
 
 Turn it on with F4 or in Menu → Practice. Health refills a moment after each

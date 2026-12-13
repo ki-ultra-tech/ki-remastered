@@ -9,6 +9,7 @@
 bool ide_open(const char *image, const char *settings, uint32_t cyls, uint32_t heads, uint32_t secs, int serial_offset);
 const char *ide_chd_sha1(void);          // the CHD's SHA1 as chdman shows it, NULL for a raw file
 uint64_t ide_image_size(void);
+void ide_read_image(uint64_t off, void *dst, size_t n);   // straight from the image (not the settings copy)
 bool ide_write_raw(const char *path);    // write the image as a raw file
 void ide_use_settings(const char *path); // save the current settings file, switch to this one
 uint32_t ide_read(int reg);

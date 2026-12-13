@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Build an HD sprite pack from the game's own sprites, on this machine.
+
+    tools/upscale.py SPRITES PACK [--capture DIR]... [--scale N]
+                     [--upscaler PATH] [--model NAME] [--only-captured] [--limit N]
+
+SPRITES is what `ultracombo --game ki1|ki2 --extract-sprites SPRITES` wrote:
+every sprite and palette on the disk image. --capture adds folders written
+with KI2_SPRITES=DIR while playing; they say which palette each sprite was
+drawn with. A sprite never seen drawn takes the palette its neighbours on the
+disk were drawn with, or else the palette on the disk that makes them look
+least like noise.
+
+Each sprite is drawn at its own size with that palette, upscaled N times
+(default 4; its outline too, for clean edges), and written to PACK/<hash>.png, with the palette it was drawn
+with in PACK/<hash>.pal (the game recolours sprites as it goes: fades,
+flashes, costumes; the renderer applies the game's colours to the HD art
+by how far they are from these). Glow sprites are left out for now.
+
+The upscaler: --upscaler names a realesrgan-ncnn-vulkan program (Real-ESRGAN,
+runs on the GPU, --model default realesrgan-x4plus-anime); without it, a
+plain Lanczos resize stands in, which tests the pipeline but adds no detail.
+Factors above 4 run the AI at 4x and resize the rest.
+
+Needs numpy and Pillow (pip install numpy pillow). The pack is the game's
+art, remade: keep it on this machine, never commit or share it.
+"""
+import argparse
+import collections
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sprites as sp   # noqa: E402
+
+
+def read_index(src):
+    order, pals_on_disk = [], []
+    with open(os.path.join(src, 'disk.txt')) as f:
+        for line in f:
+            if line.startswith('#'):
+                continue
+            p = line.split()
+            if p[0] == 'pal':
+                pals_on_disk.append((int(p[1], 16), p[2]))
+            else:
+                order.append((int(p[1], 16), p[2], int(p[7])))
+    return order, pals_on_disk
+
+
+def captured_palettes(dirs):
+    """sprite hash -> Counter of palette hashes it was drawn with (plain draws),
+    and where each palette file is."""
+    use, files = collections.defaultdict(collections.Counter), {}
+    for d in dirs:
+        for name in os.listdir(d):
+            if name.startswith('pal_'):
+                files[name[4:-4]] = os.path.join(d, name)
+        with open(os.path.join(d, 'draws.txt')) as f:
+            for line in f:
+                if line.startswith('#'):
+                    continue
+                p = line.split()
+                if p[9] == '0':
+                    use[p[1]][p[2]] += 1
+    return use, files
+
+
+def banks_of(order, sprites_dir, gap):
+    """Runs of sprites packed together on the disk (at most `gap` bytes apart)."""
+    banks, bank, end = [], [], None
+    for off, h, glow in order:
+        if end is not None and off - end > gap and bank:
+            banks.append(bank)
+            bank = []
+        bank.append((off, h))
+        end = off + os.path.getsize(os.path.join(sprites_dir, 'sprite_%s.bin' % h))
+    if bank:
+        banks.append(bank)
+    return banks
+
+
+def index_map(data):
+    """The sprite's colour numbers (-1 = transparent), the right way up."""
+    (_, _, w, h), rows = sp.decode(data)
+    m = np.full((h, w), -1, np.int16)
+    for y, (px, _) in enumerate(rows):
+        for x, v in enumerate(px):
+            if v is not None:
+                m[y, x] = v // 2
+    return m
+
+
+def best_palette(maps, pals):
+    """The palette that makes these sprites look most like pictures: the one
+    where neighbouring pixels differ least, against how much pixels differ
+    anywhere in the sprite. Wrong palettes give noise."""
+    near = np.zeros((128, 128))
+    use = np.zeros(128)
+    for m in maps:
+        m = m.astype(np.int32)
+        for a, b in ((m[:, :-1], m[:, 1:]), (m[:-1, :], m[1:, :])):
+            ok = (a >= 0) & (b >= 0) & (a < 128) & (b < 128)
+            np.add.at(near, (a[ok], b[ok]), 1)
+        v = m[(m >= 0) & (m < 128)]
+        np.add.at(use, v, 1)
+    anywhere = np.outer(use, use)
+    keys = list(pals)
+    P = np.stack([pals[k] for k in keys]).astype(np.float32)            # N x 128 x 3
+    D = np.abs(P[:, :, None, :] - P[:, None, :, :]).sum(-1)             # N x 128 x 128
+    score = (D * near).sum((1, 2)) / ((D * anywhere).sum((1, 2)) / max(anywhere.sum(), 1) * near.sum() + 1e-6)
+    return keys[int(np.argmin(score))]
+
+
+def choose_palettes(order, pals_on_disk, use, sprites_dir, pal_files):
+    """Palette for every sprite: as drawn; else as drawn for its bank; else
+    the one that suits the bank best (best_palette)."""
+    choice, candidates = {}, None
+    plain = {h for _, h, glow in order if not glow}
+    for b in banks_of(order, sprites_dir, 64):
+        votes = collections.Counter()
+        for _, h in b:
+            votes.update(use.get(h, {}))
+        for off, h in b:
+            if use.get(h):
+                choice[h] = use[h].most_common(1)[0][0]
+            elif votes:
+                choice[h] = votes.most_common(1)[0][0]
+        if votes or not pal_files:
+            continue
+        if candidates is None:
+            candidates = {}
+            for ph, path in pal_files.items():
+                c = np.array([sp.rgb555(v) for v in struct.unpack('<128H', open(path, 'rb').read())], np.float32)
+                if np.ptp(c[1:125], axis=0).max() > 64:     # not a fade or a single tone
+                    candidates[ph] = c
+        datas = sorted((open(os.path.join(sprites_dir, 'sprite_%s.bin' % h), 'rb').read() for _, h in b if h in plain), key=len)[-6:]
+        if not datas:
+            continue
+        ph = best_palette([index_map(d) for d in datas], candidates)
+        for _, h in b:
+            choice[h] = ph
+    return choice
+
+
+def render(data, pal):
+    """RGBA at the sprite's own size, the right way up (alpha: where it
+    draws), and how opaque each pixel is (the edge-smoothing blends)."""
+    (_, _, w, h), rows = sp.decode(data)
+    img = np.zeros((h, w, 4), np.uint8)
+    opacity = np.full((h, w), 255, np.uint8)
+    for y, (px, blend) in enumerate(rows):
+        for x, (v, b) in enumerate(zip(px, blend)):
+            if v is not None:
+                img[y, x, :3] = pal[v // 2]
+                img[y, x, 3] = 255
+                if b:
+                    opacity[y, x] = int(b * 255)
+    return img, opacity
+
+
+def bleed(img):
+    """Spread the edge colours into the transparent area, so an upscaler that
+    ignores alpha doesn't pull black into the edges."""
+    rgb = img[..., :3].astype(np.float32)
+    known = img[..., 3] > 0
+    if not known.any():
+        return img[..., :3].copy()
+    for _ in range(8):
+        if known.all():
+            break
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(known.shape, np.float32)
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            k = np.roll(known, (dy, dx), (0, 1))
+            acc += np.roll(rgb, (dy, dx), (0, 1)) * k[..., None]
+            cnt += k
+        grow = ~known & (cnt > 0)
+        rgb[grow] = acc[grow] / cnt[grow][:, None]
+        known = known | grow
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def resize(arr, size):
+    return np.array(Image.fromarray(arr).resize(size, Image.LANCZOS))
+
+
+def finish_alpha(a):
+    """Upscaled coverage to clean, antialiased edges."""
+    a = a.astype(np.float32) / 255.0
+    a = np.clip((a - 0.25) / 0.5, 0.0, 1.0)
+    a = a * a * (3 - 2 * a)
+    return (a * 255 + 0.5).astype(np.uint8)
+
+
+def ai_upscale(upscaler, model, inputs, tmp):
+    """Run Real-ESRGAN over a folder of PNGs at 4x; returns name -> array."""
+    src, dst = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
+    os.makedirs(src, exist_ok=True)
+    os.makedirs(dst, exist_ok=True)
+    for name, arr in inputs.items():
+        Image.fromarray(arr).save(os.path.join(src, name + '.png'))
+    cmd = [upscaler, '-i', src, '-o', dst, '-n', model, '-s', '4', '-f', 'png']
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   cwd=os.path.dirname(os.path.abspath(upscaler)))
+    out = {}
+    for name in inputs:
+        out[name] = np.array(Image.open(os.path.join(dst, name + '.png')).convert('RGB'))
+    shutil.rmtree(src)
+    shutil.rmtree(dst)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('sprites')
+    ap.add_argument('pack')
+    ap.add_argument('--capture', action='append', default=[])
+    ap.add_argument('--scale', type=int, default=4)
+    ap.add_argument('--upscaler')
+    ap.add_argument('--model', default='realesrgan-x4plus-anime')
+    ap.add_argument('--only-captured', action='store_true', help='only sprites in the banks of sprites seen drawn')
+    ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--batch', type=int, default=200)
+    a = ap.parse_args()
+
+    order, pals_on_disk = read_index(a.sprites)
+    use, pal_files = captured_palettes(a.capture)
+    for _, h in pals_on_disk:
+        pal_files.setdefault(h, os.path.join(a.sprites, 'pal_%s.bin' % h))
+    choice = choose_palettes(order, pals_on_disk, use, a.sprites, pal_files)
+    todo, seen = [], set()
+    for off, h, glow in order:
+        if glow or h in seen or h not in choice:
+            continue
+        seen.add(h)
+        todo.append(h)
+    if a.only_captured:
+        # whole banks of the sprites seen drawn: their characters' animations
+        keep = set()
+        for b in banks_of(order, a.sprites, 64):
+            if any(use.get(h) for _, h in b):
+                keep.update(h for _, h in b)
+        todo = [h for h in todo if h in keep]
+    if a.limit:
+        todo = todo[:a.limit]
+    os.makedirs(a.pack, exist_ok=True)
+    todo = [h for h in todo if not os.path.exists(os.path.join(a.pack, h + '.png'))]
+    print('%d sprites to upscale %dx with %s' % (len(todo), a.scale, a.upscaler or 'Lanczos (no AI)'))
+
+    pal_cache = {}
+    def palette(ph):
+        if ph not in pal_cache:
+            raw = open(pal_files[ph], 'rb').read()
+            pal_cache[ph] = (raw, np.array([sp.rgb555(c) for c in struct.unpack('<128H', raw)], np.uint8))
+        return pal_cache[ph]
+
+    done = 0
+    for start in range(0, len(todo), a.batch):
+        batch = todo[start:start + a.batch]
+        rgb_in, alpha_in, opacity_in, sizes = {}, {}, {}, {}
+        for h in batch:
+            data = open(os.path.join(a.sprites, 'sprite_%s.bin' % h), 'rb').read()
+            img, opacity = render(data, palette(choice[h])[1])
+            rgb_in[h], alpha_in[h], opacity_in[h] = bleed(img), img[..., 3], opacity
+            sizes[h] = (img.shape[1] * a.scale, img.shape[0] * a.scale)
+        if a.upscaler:
+            # the outline goes through the upscaler too: edges that follow the art
+            jobs = dict(rgb_in)
+            jobs.update({h + '_a': np.dstack([alpha_in[h]] * 3) for h in batch})
+            with tempfile.TemporaryDirectory() as tmp:
+                done_ai = ai_upscale(a.upscaler, a.model, jobs, tmp)
+            up = {h: done_ai[h] if a.scale == 4 else resize(done_ai[h], sizes[h]) for h in batch}
+            cover = {h: done_ai[h + '_a'][..., 1] if a.scale == 4 else resize(done_ai[h + '_a'][..., 1], sizes[h]) for h in batch}
+        else:
+            up = {h: resize(v, sizes[h]) for h, v in rgb_in.items()}
+            cover = {h: resize(alpha_in[h], sizes[h]) for h in batch}
+        for h in batch:
+            # crisp edges from where it draws; the blended pixels see-through
+            opacity = np.array(Image.fromarray(opacity_in[h]).resize(sizes[h], Image.BILINEAR), np.uint32)
+            alpha = (finish_alpha(cover[h]).astype(np.uint32) * opacity // 255).astype(np.uint8)
+            out = np.dstack([up[h], alpha])
+            Image.fromarray(out, 'RGBA').save(os.path.join(a.pack, h + '.png'), optimize=False, compress_level=6)
+            with open(os.path.join(a.pack, h + '.pal'), 'wb') as f:
+                f.write(palette(choice[h])[0])
+        done += len(batch)
+        print('\r%d / %d' % (done, len(todo)), end='', flush=True)
+    print()
+
+
+if __name__ == '__main__':
+    main()

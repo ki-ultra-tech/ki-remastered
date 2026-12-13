@@ -1,25 +1,71 @@
 // What the games' sprite blitter draws, captured through a read-only hook
-// (hooks.h) on the profile's `blit` address. This is the start of an HD
-// renderer's display list: every fighter, shadow, HUD piece and effect is
-// one call to the blitter with one compressed sprite and a 128-colour palette.
+// (hooks.h) on the profile's `blit` address. Every fighter, shadow, HUD piece
+// and effect is one call to the blitter with one compressed sprite and a
+// 128-colour palette; the HD renderer (hd.c) and the capture below watch
+// those calls.
 //
 // Sprite format (the same in both games): an 8-byte header of four int16
 // (x origin, y origin, width, height), then one record per row, stored from
-// the bottom row up: a length byte that counts itself, then runs of
-// [flags][skip][count][count bytes], each byte a palette offset (an even
-// number, colour = palette[byte / 2]). The flags' low bits ask for the run's
-// first and last pixels to be blended with what is under them (edge
-// smoothing). Rows are skipped by their length bytes, so a sprite's size is
-// known from its header and rows alone.
+// the bottom row up: a length byte that counts itself, then the row's data.
+// Rows are skipped by their length bytes, so a sprite's size is known from
+// its header and rows alone. Two kinds of row data:
+// - plain (drawing modes 0x00-0x50 and 0x90): runs of [flags][skip][count]
+//   [count bytes], each byte a palette offset (an even number, colour =
+//   palette[byte / 2]). Flags bits 1-2 and 4-5 blend the run's first and
+//   last pixel with what is under them (1/4, 1/2, 3/4 of the sprite's
+//   colour): edge smoothing.
+// - glow (modes 0x60-0xb0, added to what is under them): a skip byte, then
+//   codes colour << 3 | (run length - 1) up to a zero byte, which is
+//   followed by the next skip, or the end of the row. The 32 colours come
+//   from a table the game picks elsewhere.
+// Sprites sit whole, 4-byte aligned, on the disk image, so they can be
+// extracted from it (sprites_extract) as well as captured while playing.
 //
 // The blitter takes its arguments in registers: v1 the sprite, s7 and t8 the
-// position (12.4 fixed point, before the camera), t1 and t3 the horizontal
-// and vertical scale (1.0 = 0x1000), t4 < 0 mirrored, s2 < 0 drawn upside
-// down (the floor shadows), s6 the drawing mode (0 plain, 48 shadow, ...).
+// origin on screen (8.8 fixed point), t1 and t3 the horizontal and vertical
+// scale (1.0 = 0x1000), a0 an adjustment of the y origin, t4 < 0 mirrored,
+// s2 < 0 upside down (drawn downwards: the floor shadows), s6 the drawing
+// mode, k0-k1 and gp-fp the visible columns and rows.
 #pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+    uint32_t va;                // where the sprite is in RAM
+    uint64_t hash;              // of its bytes (sprite_hash)
+    const uint8_t *data;        // its bytes, valid during the callback
+    uint32_t size;
+    int ox, oy, w, h;           // its header
+    int32_t x, y;               // origin on screen, 20.12 fixed point
+    int32_t sx, sy;             // scale, 1.0 = 0x1000
+    int y_adjust;               // a0, subtracted from the y origin
+    bool mirrored, upside_down;
+    int mode;                   // the blitter's s6
+    int clip_x0, clip_x1, clip_y0, clip_y1;   // drawn only in [x0, x1) x [y0, y1)
+    int buffer;                 // the framebuffer it draws into: 0 at 0x30000, 1 at 0x58000
+    uint16_t palette[128];      // the palette it draws with (BGR555, as the framebuffer)
+} sprite_draw_t;
+
+typedef void (*sprite_watch_fn)(const sprite_draw_t *d);
+
+// Call fn at every call of the blitter, before it draws. False if the
+// profile doesn't know the blitter. Watchers only read.
+bool sprites_watch(sprite_watch_fn fn);
+
+uint64_t sprite_hash(const void *data, size_t n);
+// Its size if data (n bytes available) holds a valid sprite of either kind,
+// else 0; *glow: it is of the glow kind.
+uint32_t sprite_check(const uint8_t *data, size_t n, bool *glow);
+bool sprite_is_glow_mode(int mode);
 
 // KI2_SPRITES=DIR: write every draw (one line each) to DIR/draws.txt, and each
 // sprite and palette seen to DIR/sprite_<hash>.bin and DIR/pal_<hash>.bin
 // (tools/sprites.py turns them into PNGs). These files are made from the
 // game's data: keep them on this machine. Called by main.c at startup.
 void sprites_debug_init(void);
+
+// --extract-sprites DIR: find every sprite and palette on the disk image
+// (open) and write them to DIR as above, with DIR/disk.txt listing where
+// each was found. Returns the number of sprites.
+int sprites_extract(const char *dir);

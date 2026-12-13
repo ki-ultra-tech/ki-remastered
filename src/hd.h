@@ -1,0 +1,56 @@
+// HD sprites: the game's sprites drawn again from upscaled art, at the
+// display's resolution, over a picture with the original sprites taken out.
+//
+// The emulation is untouched: a read-only watcher on the sprite blitter
+// (sprites.h) lists each framebuffer's draws, with the pixels under each one
+// before it drew and after. When the picture is taken (vblank), the list of
+// the buffer shown goes with it. At presentation, each sprite that has HD
+// art (pack files PACK/<hash>.png, made on this machine by tools/upscale.py)
+// is erased from the picture by putting back what was under it, and drawn
+// again at full resolution in the same place, in the same order: anything
+// the game drew over it afterwards still covers it. The game's palette at
+// the time of the draw recolours the HD art (fades, flashes, costumes).
+//
+// Plain draws only for now: shadows, glows and see-through sprites stay as
+// the game drew them.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+// One HD sprite to draw over the picture.
+typedef struct {
+    uint64_t hash;
+    float x0, y0, x1, y1;       // where, in picture pixels (320x240)
+    bool mirrored;
+    int clip_x0, clip_y0, clip_x1, clip_y1;
+    int order;                  // 1, 2, ...: hidden where the cover map is higher
+    uint16_t palette[128];      // the game's palette for it (BGR555)
+} hd_item_t;
+
+// Start watching, with the art in pack_dir. False if the game's blitter
+// isn't known.
+bool hd_init(const char *pack_dir);
+bool hd_enabled(void);
+const char *hd_pack_dir(void);
+void hd_vblank(int buffer);     // mem.c: the picture of this buffer was taken
+
+// For presentation: the picture with every sprite that has art ready erased
+// (xrgb, 320x240), a cover map (320x240: the order of the last thing that
+// isn't HD drawn there; 255 = something else drew there last) and the HD
+// sprites in drawing order. ready(hash) says if a sprite's art is loaded,
+// loading it if it can. Returns the number of items.
+int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
+               bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h));
+
+// The OpenGL side (hd_gl.c), used by video.c once its context exists.
+// Art is loaded on a worker thread; a sprite is drawn the old way until its
+// art is in. KI2_HD_WAIT=1 loads it at once instead (tests and screenshots).
+bool hd_gl_init(void);
+// Erase the HD sprites from picture (xrgb 320x240) and get them ready to
+// draw. False: none to draw, picture unchanged.
+bool hd_gl_prepare(uint32_t *picture);
+void hd_gl_draw(void);          // into the current viewport, which shows the 320x240 picture
+// Tests: draw the game's current picture with HD sprites at w x h, offscreen,
+// to a PNG (needs a GL context: video_open_offscreen). Loads all art at once
+// from then on (KI2_HD_SHOT=F1,F2,... in headless runs).
+bool hd_gl_shot(const char *path, int w, int h);

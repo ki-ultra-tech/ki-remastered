@@ -235,6 +235,7 @@ static void present(const char *status)
     draw_perf(ov);
     draw_menu(ov);
     osd_draw(ov, status);           // after the menu: messages show over it too
+    video_hd_frame();
     video_present(px, ov, cfg.filter, cfg.scale_mode);
 }
 
