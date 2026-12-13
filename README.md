@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg">
+    <img src="docs/logo/logo-light.svg" alt="KI Remastered" width="600">
+  </picture>
+</p>
+
 # KI Remastered
 
 A remaster of the Killer Instinct arcade games for the PC, with all-new
