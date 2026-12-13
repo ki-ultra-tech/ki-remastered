@@ -31,7 +31,7 @@ typedef __SIZE_TYPE__ size_t;
 #endif
 
 // Bumped whenever anything below (or what modules expect of the program) changes.
-#define REC_ABI_VERSION 3
+#define REC_ABI_VERSION 4
 
 #define RAM0_SIZE 0x80000u     // phys 0x00000000: 512 KB (holds the framebuffers)
 #define RAM2_SIZE 0x800000u    // phys 0x08000000: 8 MB
@@ -127,6 +127,8 @@ typedef struct {
     void    *adsp;                      // the sound DSP's adsp_t (adsp_core.h)
     uint32_t sizeof_adsp;
     void     (*dsp_pm_written)(uint16_t addr);   // the DSP wrote its internal program RAM
+    bool    *hooks_on;                  // call hook (hooks.h) at jumps while set
+    void     (*hook)(uint32_t pc, bool link);
 } rec_host_t;
 
 // What a module gives back.

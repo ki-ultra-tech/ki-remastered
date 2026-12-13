@@ -378,9 +378,11 @@ static void gen_function(sb_t *out, uint32_t lo, uint32_t hi, label_t **labels, 
         if (f.kind == K_JR || f.kind == K_JALR) {
             sbf(out, "    { uint32_t _t = (uint32_t)" REG "; ", rs);
             if (f.kind == K_JALR && rd) sbf(out, REG " = SX32(0x%08xu); ", rd, pc + 8);
-            sbf(out, "%s EXIT(_t); }\n", slot);
+            sbf(out, "%s HOOK(_t, %d); EXIT(_t); }\n", slot, f.kind == K_JALR);
         } else if (f.kind == K_JAL) {
-            sbf(out, "    R[31] = SX32(0x%08xu); %s EXIT(0x%08xu);\n", pc + 8, slot, f.tgt);
+            sbf(out, "    R[31] = SX32(0x%08xu); %s HOOK(0x%08xu, 1); EXIT(0x%08xu);\n", pc + 8, slot, f.tgt, f.tgt);
+        } else if (f.kind == K_J && op >> 26 == 2) {                 // J (not beq zero,zero)
+            sbf(out, "    { %s HOOK(0x%08xu, 0); %s }\n", slot, f.tgt, jmp);
         } else if (f.kind == K_J) {
             sbf(out, "    { %s %s }\n", slot, jmp);
         } else {

@@ -28,6 +28,13 @@ static bool exc_raised;
 bool irq_dirty = true;          // recheck pending interrupts before the next instruction
 static bool tlb_refill;
 
+// Hooks (hooks.h): a jump arms them with its target; the arrival is reported
+// once the delay slot has run, if it got there. Not machine state: a state
+// saved between a jump and its target loses that one report.
+static bool hook_armed, hook_link;
+static uint32_t hook_to;
+#define HOOK_ARM(t, l) do { if (rec_hooks_on) { hook_armed = true; hook_to = (t); hook_link = (l); } } while (0)
+
 // Coverage (KI2_COVER=file): one bit per executed RAM word, plus a count of
 // stores that hit words already executed (self-modifying code / overlays).
 static uint8_t *cover, *cover_lead;   // executed words; words reached by a jump
@@ -672,8 +679,8 @@ static void exec_special(uint32_t op)
     case 0x04: WR(RD, SX32((uint32_t)rt << (rs & 31))); break;                 // SLLV
     case 0x06: WR(RD, SX32((uint32_t)rt >> (rs & 31))); break;                 // SRLV
     case 0x07: WR(RD, SX32((int32_t)rt >> (rs & 31))); break;                  // SRAV
-    case 0x08: cpu.npc = (uint32_t)rs; cpu.next_delay = true; break;           // JR
-    case 0x09: WR(RD, SX32(cpu.pc + 4)); cpu.npc = (uint32_t)rs; cpu.next_delay = true; break; // JALR
+    case 0x08: cpu.npc = (uint32_t)rs; cpu.next_delay = true; HOOK_ARM(cpu.npc, false); break;   // JR
+    case 0x09: WR(RD, SX32(cpu.pc + 4)); cpu.npc = (uint32_t)rs; cpu.next_delay = true; HOOK_ARM(cpu.npc, true); break; // JALR
     case 0x0c: cpu_exception(EXC_SYS, 0, false); break;                        // SYSCALL
     case 0x0d: cpu_exception(EXC_BP, 0, false); break;                         // BREAK
     case 0x0f: break;                                                          // SYNC
@@ -776,9 +783,9 @@ static void exec(uint32_t op)
     switch (op >> 26) {
     case 0x00: exec_special(op); break;
     case 0x01: exec_regimm(op); break;
-    case 0x02: cpu.npc = (cpu.pc & 0xf0000000u) | ((op & 0x3ffffff) << 2); cpu.next_delay = true; break;
+    case 0x02: cpu.npc = (cpu.pc & 0xf0000000u) | ((op & 0x3ffffff) << 2); cpu.next_delay = true; HOOK_ARM(cpu.npc, false); break;
     case 0x03: cpu.r[31] = SX32(cpu.pc + 4);
-               cpu.npc = (cpu.pc & 0xf0000000u) | ((op & 0x3ffffff) << 2); cpu.next_delay = true; break;
+               cpu.npc = (cpu.pc & 0xf0000000u) | ((op & 0x3ffffff) << 2); cpu.next_delay = true; HOOK_ARM(cpu.npc, true); break;
     case 0x04: branch(R(RS) == R(RT), op); break;
     case 0x05: branch(R(RS) != R(RT), op); break;
     case 0x06: branch((int64_t)R(RS) <= 0, op); break;
@@ -910,6 +917,7 @@ void cpu_reset(void)
     poll_nyes = poll_nno = 0;
     cpu.pc = 0xbfc00000u;
     cpu.npc = cpu.pc + 4;
+    hook_armed = false;
     cpu.cp0[CP0_STATUS] = SR_BEV | SR_ERL;
     cpu.cp0[CP0_PRID] = 0x2020;   // R4600
     // IC=DC=16KB, 32-byte lines, little-endian, KSEG0 cacheable
@@ -930,6 +938,7 @@ size_t cpu_state(uint8_t *buf, bool load)
     if (buf && load) {
         memcpy(&cpu, buf, sizeof cpu);
         irq_dirty = true;       // safe: a check with nothing pending changes nothing
+        hook_armed = false;
         tlbc_flush();
     } else if (buf) memcpy(buf, &cpu, sizeof cpu);
     return sizeof cpu;
@@ -996,6 +1005,10 @@ uint64_t cpu_run(uint64_t n)
     uint64_t end = start + n;
     cpu_idle = false;
     while (cpu.cycles < end && !cpu_idle) {
+        if (hook_armed && !cpu.next_delay) {        // the jump's delay slot has run
+            hook_armed = false;
+            if (cpu.pc == hook_to) rec_hook(cpu.pc, hook_link);
+        }
         cpu.cur_pc = cpu.pc;
         cpu.in_delay = cpu.next_delay;
         exc_raised = false;
