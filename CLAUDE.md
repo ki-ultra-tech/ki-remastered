@@ -1,10 +1,14 @@
-# UltraCombo
+# KI Remastered
 
-Native ports for the Killer Instinct arcade games (C11 + SDL2 + OpenGL), for
+KI Remastered is a fork of UltraCombo (github.com/thefixinhixon/UltraCombo):
+native ports for the Killer Instinct arcade games (C11 + SDL2 + OpenGL), for
 Linux and Windows: **UltraCombo** (Killer Instinct) and **UltraCombo 2**
 (Killer Instinct 2), both in one program that asks which to play. It runs the game's own MIPS code, statically translated to
 C, with the hardware around it emulated. Players supply their own game files.
-README.md is the user manual; this file is for working on the code.
+The remaster adds all-new upscaled art (4K, 9× the original 320×240: sprites
+first, then backgrounds and floors) and improvements, all as options over
+the original. REMASTER.md is the plan, README.md is the user manual; this
+file is for working on the code.
 
 The house rules for everyone who changes this repo, coding agents included,
 are in @AGENTS.md. Every feature is documented in `docs/<feature-name>.md`.
@@ -17,6 +21,8 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
   - ROM or disk data, RAM snapshots (`build/snap/`), translated code
     (`build/rec/`, any `rec_*.c` / `rec_tab.c`, `cache/`);
   - audio recordings (`KI2_WAV`), screenshots or frame dumps, save states;
+  - sprite captures, extracted backgrounds or floors, and art packs: upscaled,
+    AI-generated or redrawn art made from the games' art is derived from it;
   - any binary built after `make recomp`, which links the game code in.
 - Distributable programs contain no game code. They build it on the player's
   machine at first launch (`rec_build.c`). Release packages come only from
@@ -25,8 +31,9 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
   code and test output. Add files by name and read `git status` first.
 - Commit as `thefixinhixon <132857351+thefixinhixon@users.noreply.github.com>`
   (set in the repo's git config). Never commit a personal email.
-- Name the products UltraCombo and UltraCombo 2. Use "Killer Instinct" only to
-  say what they play, never as a product's name. It is a trademark.
+- The project is KI Remastered; the programs it builds are still named
+  UltraCombo and UltraCombo 2. Use "Killer Instinct" only to say what they
+  play, never spelled out in a product's name. It is a trademark.
 
 ## Layout
 
@@ -154,6 +161,9 @@ vanish on single frames as they walked in (issue #5).
 
 - Enhancements are options on top of authentic defaults. Keep the boot and
   attract intros: they are part of the game.
+- Remaster features (HD renderer, art packs, widescreen) only read emulated
+  state, so the regression hashes are the same with them on or off. Art packs
+  are built on the player's machine from their own files, like the game code.
 - Graphics stay on OpenGL; no Vulkan.
 - No "resume where you left off" on launch.
 - Settings live in the table in `config.c` (`MAX_OPTS`), and `ki2.ini` is

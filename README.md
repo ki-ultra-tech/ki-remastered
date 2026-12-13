@@ -1,6 +1,11 @@
-# UltraCombo
+# KI Remastered
 
-Native PC ports of the Killer Instinct arcade games, for Windows and Linux:
+A remaster of the Killer Instinct arcade games for the PC, with all-new
+upscaled art and modern improvements, running the arcade games' own code.
+
+KI Remastered is built on [UltraCombo](https://github.com/thefixinhixon/UltraCombo)
+by thefixinhixon: native ports for Windows and Linux that already play both
+games.
 
 | | Plays | MAME set | Versions |
 |---|---|---|---|
@@ -11,10 +16,58 @@ Both are one program. It runs the arcade games' own code, translated to C
 for your PC, with the board around it emulated: the Midway DCS sound board
 and the IDE hard disk. On top come the things a home version needs: shaders
 and CRT looks, rebindable controls and gamepads, save states, rewind,
-run-ahead, training mode and rollback netplay.
+run-ahead, training mode and rollback netplay. All of that works today, and
+the remaster builds on it. The program is still called UltraCombo, and so
+are its files and packages. From [Setup](#setup) on, this README is its
+manual.
 
-**No game files are included.** You need your own copies of the arcade
-games' files: the ROMs and the hard disk image (CHD) of MAME's sets.
+**No game files and no game art are included, and none ever will be.** You
+need your own copies of the arcade games' files: the ROMs and the hard disk
+image (CHD) of MAME's sets. The new art will be made on your own machine,
+from your own files, the way the program already builds the games' code at
+first launch. Nothing made from the games goes into this repository or into
+a release package.
+
+## The remaster
+
+The arcade games draw a 320×240 picture. The goal is to redraw them with
+new art made for today's screens:
+
+- **4K, at 9× the original resolution.** 9 × 240 = 2160, the height of a 4K
+  screen, so each original pixel becomes a 9×9 block of new detail
+  (2880×2160 for the 4:3 picture).
+- **Sprites first:** the fighters, their effects and shadows, and the HUD.
+- **Then backgrounds and floors:** the stages' skies and back layers, and
+  their texture-mapped floors.
+- **The original stays the default.** The new art is an option. Without it
+  the game looks exactly as the arcade did, and anything the new art doesn't
+  cover is drawn from the original pixels, so a pack that is only part done
+  still looks right.
+- **The game plays the same.** The new renderer will only read what the
+  game draws, never change it, so netplay, save states, rewind and run-ahead
+  are unaffected, and two players can play each other with different art.
+
+Around the art come other improvements: a macOS version, display options for
+modern monitors, better sound, widescreen and easier online play.
+
+### Roadmap
+
+| Step | What | Status |
+|---|---|---|
+| Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3 smooth the whole picture: the best look until new art exists | Draft, [#1](https://github.com/x2c/KI-Remastered/pull/1) |
+| macOS | A native version for Apple Silicon, then a packaged app | Builds from source with clang and Homebrew SDL2; the game-code compilers work there with [#2](https://github.com/x2c/KI-Remastered/pull/2) |
+| Find what the games draw | The code that draws sprites, backgrounds and floors, and what it is given | Sprites found, draft [#3](https://github.com/x2c/KI-Remastered/pull/3): one routine draws every sprite in both games, in a format now documented. Backgrounds and floors are next |
+| HD renderer | Hooks on those routines list what each frame draws; OpenGL redraws it at the screen's resolution, swapping in new art | Read-only hooks in draft [#2](https://github.com/x2c/KI-Remastered/pull/2); the renderer is next |
+| Art packs | Extract every sprite, then every background and floor, from your disk image, upscale them with an AI model on your own GPU, and review them | Planned |
+| Display | CRT beam simulation for 120 and 240 Hz screens, variable refresh at the arcade's true 58.96 Hz, a better sound resampler | Planned |
+| Widescreen | Drawing past the 4:3 edges, stage by stage | After the HD renderer |
+| Online | Play without port forwarding, replays, spectating | Planned |
+| Music | Optional replacement soundtracks that you own | Planned |
+
+[REMASTER.md](REMASTER.md) has the plan in detail: how the HD renderer works,
+what has been found so far, and the rules for art packs. Not planned: frame
+interpolation (it adds lag and invents frames, wrong for a fighting game) and
+moving off OpenGL.
 
 ## Setup
 
@@ -489,21 +542,34 @@ GitHub release, pre-release or not, and its `UltraCombo-x86_64.AppImage.zsync`.
 zsync` and `dpkg-deb -x` it into `deps/zsync`); upload it to every release
 next to the AppImage, or updating breaks.
 
-"Killer Instinct" is a trademark of its owners; this project is not
-affiliated with them. Keep that in mind when naming anything you publish.
+KI Remastered has no releases of its own yet. Packages built from it still
+point at UltraCombo's releases: the AppImage's update information
+(`tools/package.sh`), `recomplauncher.json` and the game picker's link.
 
-## Thanks
+"Killer Instinct" is a trademark of its owners. KI Remastered is an
+unofficial fan project, not affiliated with or endorsed by them. Keep that in
+mind when naming anything you publish.
 
-To **CCCP1982**, whose testing, side-by-side videos with MAME and patient
-follow-ups found and helped fix the attract mode's missing music and wrong
-speed (#11), fighters flickering as they walk in (#5) and the training mode
-crash (#12).
+## Credits
+
+KI Remastered is a fork of **[UltraCombo](https://github.com/thefixinhixon/UltraCombo)**
+by **thefixinhixon**. The native ports, the translator, the emulation, the
+netplay and everything in this manual are UltraCombo's work; the remaster
+adds to them.
+
+UltraCombo thanks **CCCP1982**, whose testing, side-by-side videos with MAME
+and patient follow-ups found and helped fix the attract mode's missing music
+and wrong speed, fighters flickering as they walk in, and the training mode
+crash (UltraCombo issues #11, #5 and #12).
 
 ## Licence
 
-UltraCombo is MIT-licensed (`LICENSE`). That covers this project's own code
-only: the games, their code and their data belong to their owners, and you
-need your own copies. Bundled third-party parts keep their licences:
+KI Remastered is MIT-licensed, as UltraCombo is (`LICENSE`, which keeps
+UltraCombo's copyright notice). That covers this project's own code only:
+the games, their code, their art and their data belong to their owners, and
+you need your own copies. Art packs are made from the games' art, so like
+the translated game code they stay on your machine and never come into this
+repository. Bundled third-party parts keep their licences:
 stb_image (public domain / MIT), the shaders in `shaders/` (see
 `shaders/README.txt`), libchdr, which reads CHDs, with the decompressors it
 bundles (BSD, public domain, MIT; see `src/third_party/libchdr/SOURCE.txt`),
