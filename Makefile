@@ -180,13 +180,17 @@ SHADER_REPO = deps/glsl-shaders
 EXTRA_SHADERS = xbrz/xbrz-freescale.glslp xbrz/xbrz-freescale-multipass.glslp xbrz/4xbrz-linear.glslp \
     crt/crt-guest-dr-venom.glslp crt/crt-guest-dr-venom-fast.glslp crt/crt-guest-sm.glslp \
     crt/crt-royale.glslp crt/crt-royale-fake-bloom.glslp crt/crt-geom.glslp crt/crt-easymode.glslp \
-    crt/crt-easymode-halation.glslp crt/zfast-crt.glslp crt/crt-aperture.glslp
+    crt/crt-easymode-halation.glslp crt/zfast-crt.glslp crt/crt-aperture.glslp \
+    nnedi3/nnedi3-nns16-2x-rgb.glslp nnedi3/nnedi3-nns32-4x-rgb.glslp nnedi3/nnedi3-nns64-2x-nns32-4x-rgb.glslp \
+    xbr/super-xbr-3p-smoother.glslp xbr/super-xbr-6p.glslp
 
 shaders-extra:
 	test -d $(SHADER_REPO) || (git clone -q --depth 1 --filter=blob:none --sparse \
 	    https://github.com/libretro/glsl-shaders.git $(SHADER_REPO) && \
-	    cd $(SHADER_REPO) && git sparse-checkout set crt xbrz blurs)
+	    cd $(SHADER_REPO) && git sparse-checkout set crt xbrz blurs nnedi3 xbr windowed)
+	cd $(SHADER_REPO) && git sparse-checkout add nnedi3 xbr windowed
 	python3 tools/install_shaders.py $(SHADER_REPO) shaders/extra $(EXTRA_SHADERS)
+	cp $(SHADER_REPO)/nnedi3/LICENSE shaders/extra/nnedi3/LICENSE
 
 # Lola Retro (MIT): regenerates the bundled shaders/lola-retro from a pinned
 # commit of github.com/zoran123456/lola-retro.

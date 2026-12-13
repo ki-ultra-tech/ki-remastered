@@ -7,7 +7,12 @@ kept in each file):
   crt/crt-nobody         MIT
   crt/crt-1tap, 2tap     public domain
   scalefx/               MIT (Sp00kyFox)
-  xbr/                   MIT (Hyllian)
+  xbr/                   MIT (Hyllian), Super-xBR passes included
+  fsr/                   MIT (AMD FidelityFX Super Resolution 1, ported
+                         from https://www.shadertoy.com/view/stXSWB)
+
+upscale/ holds this project's own presets that chain those passes
+(Super-xBR, then FSR).
 
 lola-retro/ is Lola Retro's arcade-15khz preset (MIT, Zoki; licence in that
 folder), from https://github.com/zoran123456/lola-retro. Its slang passes are
@@ -15,7 +20,8 @@ converted to GLSL by its own tools/make_glsl.py, through tools/lola_retro.py
 (`make shaders-lola`). The files are generated, so don't edit them.
 
 `make shaders-extra` installs more into shaders/extra/: xBRZ, crt-guest,
-crt-royale, crt-geom, crt-easymode, zfast-crt and crt-aperture. Those are
-GPL-licensed; they are separate files read at run time, and keep their
+crt-royale, crt-geom, crt-easymode, zfast-crt, crt-aperture, NNEDI3 and
+the Super-xBR presets that end with a jinc pass. Those are GPL-licensed
+(NNEDI3: LGPL 3, licence in its folder); they are separate files read at run time, and keep their
 licence headers. Any other libretro .glslp preset works too: put it (with
 the files it uses) anywhere under this folder.

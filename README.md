@@ -401,11 +401,29 @@ Any **libretro GLSL preset** (`.glslp`, the format of RetroArch's shader
 collection) under `shaders/` works too, multi-pass presets, lookup
 textures and all. Bundled: crt-lottes, crt-hyllian, crt-nobody, crt-1tap/2tap,
 ScaleFX and xBR. `make shaders-extra` adds xBRZ, crt-guest-dr-venom,
-crt-royale, crt-geom, crt-easymode, zfast-crt and crt-aperture (GPL
-licensed, kept as separate files in `shaders/extra/`). Each preset's
-`#pragma parameter` settings can be adjusted live in Shader parameters, and
-are remembered. `ultracombo --test-shaders` checks that every preset
-compiles.
+crt-royale, crt-geom, crt-easymode, zfast-crt, crt-aperture, NNEDI3 and
+Super-xBR with jinc (GPL or LGPL licensed, kept as separate files in
+`shaders/extra/`). Each preset's `#pragma parameter` settings can be
+adjusted live in Shader parameters, and are remembered. `ultracombo
+--test-shaders` checks that every preset compiles and draws; it needs no
+game files, and draws a test card instead of the game.
+
+**Upscalers** redraw the 320×240 picture at the window's size, smoothing
+edges instead of showing pixels or blur. They work on the finished frame,
+so they cover everything the games draw, movies included:
+
+- `fsr/fsr`: AMD FidelityFX Super Resolution 1 (edge-adaptive upscaling,
+  then sharpening; FSR RCAS Sharpening sets how much, lower is sharper).
+  `fsr/fsr-easu` leaves out the sharpening. Light enough for any GPU.
+- `upscale/super-xbr-fsr`: Super-xBR doubles the picture first, following
+  its edges, then FSR takes it to the window's size. Cleaner diagonals and
+  outlines than FSR alone; suits the games' pre-rendered fighters.
+- `extra/nnedi3/…` (`make shaders-extra`): NNEDI3, a small neural network
+  trained to double images. The sharpest of these, and by far the heaviest:
+  nns16-2x for most GPUs, nns32-4x and nns64 for strong ones.
+
+Use them with the *fit* or *stretch* scaling: *integer* scaling leaves them
+little to do.
 
 **Lola Retro** (`lola-retro/arcade-15khz`, and `-flat` without curvature)
 models a 15 kHz arcade monitor on RGB: the beam, slot mask, glow and curved

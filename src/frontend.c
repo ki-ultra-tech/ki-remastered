@@ -1546,6 +1546,35 @@ static bool apply_shader(void)
     return true;
 }
 
+// A test card for --test-shaders, which runs without the game: flat colours,
+// gradients, shaded balls (like the games' pre-rendered art), fine lines and
+// single-pixel detail, so upscalers have edges of every kind to work on.
+static void test_card(uint32_t *dst)
+{
+    for (int y = 0; y < 240; y++)
+        for (int x = 0; x < 320; x++) {
+            uint32_t c = (uint32_t)(40 + y / 3) << 8 | (uint32_t)(60 + y * 3 / 4);            // sky
+            if (y >= 180) c = ((x / 8 + y / 8) & 1) ? 0x606060 : 0x404040;                   // floor
+            if (y < 24) c = (uint32_t[]){ 0xffffff, 0xffff00, 0x00ffff, 0x00ff00,
+                                          0xff00ff, 0xff0000, 0x0000ff, 0x000000 }[x / 40];  // bars
+            if (y >= 30 && y < 40) c = (uint32_t)(x * 255 / 319) * 0x010101u;                // grey ramp
+            if (y >= 44 && y < 74 && x >= 230 && x < 310)                                    // fine lines
+                c = x < 270 ? ((x & 1) ? 0xffffff : 0) : (((x + y) % 4) ? 0x202020 : 0xe0e0e0);
+            for (int b = 0; b < 2; b++) {                                                    // shaded balls
+                int cx = b ? 200 : 90, cy = b ? 140 : 120, r = b ? 30 : 45;
+                int dx = x - cx, dy = y - cy;
+                if (dx * dx + dy * dy < r * r) {
+                    int l = 255 - ((dx + r / 2) * (dx + r / 2) + (dy + r / 2) * (dy + r / 2)) * 200 / (4 * r * r);
+                    l = l < 30 ? 30 : l;
+                    c = b ? (uint32_t)l << 16 | (uint32_t)(l / 3) << 8 : (uint32_t)(l / 4) << 16 | (uint32_t)(l * 3 / 4) << 8 | (uint32_t)l;
+                }
+            }
+            if (x >= 250 && x < 300 && y >= 100 && y < 170 && (x - 250) * 7 > (y - 100) * 5) // a hard diagonal
+                c = 0xe0c040;
+            dst[y * 320 + x] = c;
+        }
+}
+
 // --test-shaders: load and draw every preset under shaders/, report each one.
 static int test_shaders(void)
 {
@@ -1558,7 +1587,7 @@ static int test_shaders(void)
         snprintf(path, sizeof path, "%s/%s", dir, names[i]);
         uint64_t t0 = SDL_GetPerformanceCounter();
         bool good = video_set_shader(path, err, sizeof err);
-        if (good) for (int k = 0; k < 3; k++) { to_rgb(px); osd_clear(ov); video_present(px, ov, cfg.filter, cfg.scale_mode); }
+        if (good) for (int k = 0; k < 3; k++) { test_card(px); osd_clear(ov); video_present(px, ov, cfg.filter, cfg.scale_mode); }
         double ms = (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
         printf("%-4s %-60s %6.1f ms  %d params%s%s\n", good ? "OK" : "FAIL", names[i], ms, good ? shader_param_count() : 0,
                good ? "" : "\n     ", good ? "" : err);

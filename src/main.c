@@ -791,6 +791,10 @@ int main(int argc, char **argv)
     }
 
     headless_mode = headless || dis_count;
+    {   // --test-shaders needs only a window, so it runs without game files (a test card stands in)
+        extern bool opt_test_shaders;
+        if (opt_test_shaders) return frontend_main();
+    }
     static char rom_buf[4096], disk_buf[4096];
     if (!rom_path) {
         // the configured version, else the first one there is
