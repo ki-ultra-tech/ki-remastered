@@ -36,6 +36,7 @@
 #include "launch.h"
 #include "picker.h"
 #include "sprites.h"
+#include "fx.h"
 #include "hd.h"
 #include "video.h"
 #include "version.h"
@@ -885,6 +886,7 @@ int main(int argc, char **argv)
         snprintf(pack, sizeof pack, "%shd/%s", data_dir(), game.id);
         if (!hd_init(pack)) fprintf(stderr, "hd: no HD sprites for %s\n", game.title);
     }
+    fx_init();                              // lighting and effects, if chosen
     if (getenv("KI2_LOAD_MODULE")) {        // testing: a module built by hand
         char err[512];
         if (!rec_build_load_file(getenv("KI2_LOAD_MODULE"), err, sizeof err)) fprintf(stderr, "%s\n", err);
@@ -991,14 +993,14 @@ int main(int argc, char **argv)
                 int16_t buf[4096]; int n;
                 while ((n = sound_fetch(buf, 4096)) > 0) { fwrite(buf, 2, (size_t)n, wav); wav_samples += (uint32_t)n; }
             }
-            if (getenv("KI2_HD_SHOT") && hd_enabled()) {   // F1,F2,...: hd_<F>.png at 4K, frame_<F>.ppm
+            if (getenv("KI2_HD_SHOT") && (hd_enabled() || fx_on())) {   // F1,F2,...: hd_<F>.png at 4K, frame_<F>.ppm
                 for (const char *q = getenv("KI2_HD_SHOT"); *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : q + strlen(q)) {
                     if (atoi(q) != f) continue;
                     char name[64];
                     snprintf(name, sizeof name, "frame_%05d.ppm", f);
                     save_ppm(name);
                     snprintf(name, sizeof name, "hd_%05d.png", f);
-                    bool ok = video_open_offscreen() && hd_gl_shot(name, 3840, 2160);
+                    bool ok = video_open_offscreen() && (fx_on() ? fx_gl_shot(name, 3840, 2160) : hd_gl_shot(name, 3840, 2160));
                     fprintf(stderr, "%s %s\n", ok ? "wrote" : "could not write", name);
                 }
             }

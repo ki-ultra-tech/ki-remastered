@@ -56,6 +56,7 @@ const game_t game_ki1 = {
     .glyph_vars = { 0x8808f2da, 0x8808f2d4, 0x8808f27c, 0x8803c139, 0x885a00b4, 0x885a00c4,
                     0x8808f2c4, 0x8808f2cc, 0x8803bfac, 0x8808f280, 0x88040dc8 },
     .shade = 0x8801c740, .shade_rev = 0x8801c820, .shade_op = 0x0014ad03,
+    .hud_rows = 32,
 
     // found by changing the difficulty in the game's operator menu (both versions)
     .adj_data = 0x1a00, .adj_len = 512, .adj_difficulty = 0x1a18,

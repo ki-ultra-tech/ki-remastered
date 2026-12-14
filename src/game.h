@@ -126,6 +126,9 @@ typedef struct {
     // at a time (sprites.c), rightwards (shade) and leftwards (shade_rev);
     // shade_op is the instruction both have 0x98 bytes in.
     uint32_t shade, shade_rev, shade_op;
+    // The scoreboard's rows at the top of the picture: the lighting and
+    // effects (fx.h) take no glow or light from what is drawn only there.
+    int hud_rows;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

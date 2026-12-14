@@ -64,8 +64,10 @@ typedef struct {
 
 // Start watching, with the art in pack_dir. False if the game's blitter
 // isn't known.
+// pack_dir "": watch the draws without art, for the effects (fx.h).
 bool hd_init(const char *pack_dir);
-bool hd_enabled(void);
+bool hd_enabled(void);          // drawing art from a pack
+bool hd_watching(void);         // the draws are watched (with or without art)
 const char *hd_pack_dir(void);
 void hd_vblank(int buffer);     // mem.c: the picture of this buffer was taken
 
@@ -82,6 +84,21 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h),
                uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd);
 
+// The blitter's draws in the picture being presented, in order, for the
+// effects drawn over it (fx.h): what kind each is, where it went, and the
+// framebuffer in its rectangle before and after it (rw x rh pixels).
+typedef struct {
+    uint64_t hash;              // of the sprite (0: a darkened rectangle)
+    bool glow, darkens, translucent, plain;
+    float x0, y0, x1, y1;       // where it was put
+    int rx, ry, rw, rh;
+    const uint16_t *under, *after;
+} hd_draw_t;
+int hd_draws(hd_draw_t *out, int max);
+// How much a shadow darkened a pixel from under to after (255 = black), or
+// 0 if that isn't a shadow's darkening.
+int hd_darkening(uint16_t under, uint16_t after);
+
 // The movies' frames likely to be shown next (their art: w x h), to load
 // ahead. Returns how many.
 int hd_upcoming(uint64_t *hash, int *w, int *h, int max);
@@ -94,6 +111,13 @@ bool hd_gl_init(void);
 // draw. False: none to draw, picture unchanged.
 bool hd_gl_prepare(uint32_t *picture);
 void hd_gl_draw(void);          // into the current viewport, which shows the 320x240 picture
+// Or in two steps, so effects can go between: the backdrops and floor, then
+// the sprites.
+void hd_gl_draw_layers(void);
+void hd_gl_draw_sprites(void);
+// Shadows over the HD layers: drawn by the layers (true, the default), or
+// left to the effects (fx.h: soft shadows).
+void hd_gl_layer_shadows(bool on);
 // Tests: draw the game's current picture with HD sprites at w x h, offscreen,
 // to a PNG (needs a GL context: video_open_offscreen). Loads all art at once
 // from then on (KI2_HD_SHOT=F1,F2,... in headless runs).

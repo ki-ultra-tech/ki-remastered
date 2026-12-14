@@ -220,7 +220,8 @@ a problem.
 
 **Graphics:** fullscreen (borderless, or exclusive at a chosen display
 mode), window size, scaling (fit 4:3, integer, stretch), shader, shader
-parameters, frame pacing and the performance overlay.
+parameters, glow, lighting and soft shadows, frame pacing and the
+performance overlay.
 
 **Controls:** rebind both players' keys, the gamepad buttons and all hotkeys
 (select one, press the new key or button; Backspace unbinds). Also there:
@@ -357,6 +358,21 @@ until it has. It doesn't apply while a shader preset is on.
 `--only-captured` with `--capture DIR` (folders recorded with
 `KI2_SPRITES=DIR`) limits the pack to the characters seen in a recording,
 for a quick test.
+
+### Lighting and effects
+
+Three options in Menu → Graphics, all off by default (the arcade's look):
+
+- **Glow** (`glow = subtle` or `strong` in `[video]`): a soft bloom round
+  fireballs, Cinder's flames, Glacius's ice, hit sparks and the stages'
+  lamps and fires.
+- **Lighting** (`lighting = subtle` or `strong`): those glows light the
+  floor and the fighters near them, in their colour.
+- **Soft shadows** (`soft_shadows = yes`): the fighters' shadows with soft
+  edges.
+
+They work with or without HD sprites, but not while a shader preset is on.
+See [docs/lighting-effects.md](docs/lighting-effects.md).
 
 ## Training mode
 
