@@ -9,7 +9,7 @@ static const stage_life_t ki1_life[] = {
     {   0, { { LIFE_DUST, 55 } },                          2, 0xa4a88c,  15,  10, 110, false, false,  0 }, // the boxing gym
     {   1, { { LIFE_DUST, 60 } },                          3, 0xab7b54,  25,  15, 120, false, false,  0 }, // the castle's library
     {   2, { { LIFE_RAIN, 70 } },                        -25, 0xb4c0d2,  30,  20, 130, false, false,  0 }, // the street
-    {   3, { { LIFE_SNOW, 70 } },                         12, 0xe4ecf8,  35,  30, 120, false, false,  0 }, // the temple in the snow
+    {   3, { { LIFE_SNOW, 220 } },                        12, 0xe4ecf8,  35,  30, 120, false, false,  0 }, // the temple in the snow (Glacius's): heavy snow
     {   4, { { LIFE_DUST, 35 } },                          4, 0x8c947c,  30,  30, 140, false, false,  0 }, // the castle's bridge
     {   5, { { LIFE_DUST, 50 } },                         20, 0xffb46c,  35,  10, 110, true,  false,  0 }, // the canyon at sunset
     {   6, { { LIFE_DUST, 40 } },                         15, 0x849cc3,  35,  25, 150, false, false,  0 }, // the desert at night
