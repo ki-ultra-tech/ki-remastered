@@ -7,6 +7,8 @@
 #include "machine.h"
 #include "mem.h"
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define FPS 59.94                   // the frame number's seconds: near enough for the air
@@ -20,16 +22,27 @@ static uint32_t word(uint32_t at)
     return r[0] | r[1] << 8 | (uint32_t)r[2] << 16 | (uint32_t)r[3] << 24;
 }
 
+// Where the game's camera is across the stage, in picture pixels.
+static float camera(void) { return (float)((int32_t)word(game.camera_x) / 256.0); }
+
+// The game's number for the stage it last loaded.
+static int stage_number(void)
+{
+    int n = ram2[game.stage];
+    if (game.stage_alt && n == game.stage_alt_of && ram2[game.stage_alt]) n = game.stage_alt_is;
+    return n;
+}
+
 // The stage being fought on, if the profile knows it and says what it gets.
 static const stage_life_t *stage_now(void)
 {
     if (!game.stage || !game.camera_x || !game.fighter_p1 || !game.stage_life) return NULL;
     // a fight is on: the fighters' blocks say so (game.h); the game clears
-    // them after it, and the stage word keeps the last one
+    // them after it, and the stage byte keeps the last one
     if (!(ram2[game.fighter_p1 + 1] & 0x80) && !(ram2[game.fighter_p1 + game.health_step + 1] & 0x80)) return NULL;
-    uint32_t n = word(game.stage);
+    int n = stage_number();
     for (int i = 0; i < game.stage_life_n; i++)
-        if ((uint32_t)game.stage_life[i].stage == n) return &game.stage_life[i];
+        if (game.stage_life[i].stage == n) return &game.stage_life[i];
     return NULL;
 }
 
@@ -230,13 +243,19 @@ bool life_prepare(life_frame_t *f)
     level += (s ? 1 : -1) * step / 20.0f;
     if (jump) level = s ? 1 : 0;
     level = level < 0 ? 0 : level > 1 ? 1 : level;
+    static int debug = -1;              // KI2_LIFE_DEBUG: print what it sees every second
+    if (debug < 0) debug = getenv("KI2_LIFE_DEBUG") != NULL;
+    if (debug && fr % 60 == 0 && game.stage && game.fighter_p1)
+        fprintf(stderr, "life: frame %llu stage %d fight %d%d camera %.1f level %.2f%s\n",
+                (unsigned long long)fr, stage_number(), ram2[game.fighter_p1 + 1] >> 7,
+                ram2[game.fighter_p1 + game.health_step + 1] >> 7, camera(), level, s ? "" : " (not in the table)");
     if (!last || level <= 0) return false;
     s = last;
     F = f;
     f->s = s;
     f->level = level;
     f->t = (double)fr / FPS;
-    f->cam = (float)((int32_t)word(game.camera_x) / 256.0);
+    f->cam = camera();
     f->flash = s->storm ? lightning(f->t) : 0;
     const uint16_t *fb = video_base();
     int x0 = 0, x1 = 320;

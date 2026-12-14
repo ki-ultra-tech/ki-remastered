@@ -147,11 +147,15 @@ typedef struct {
     // The scoreboard's rows at the top of the picture: the effects (fx.h)
     // take no glow from what is drawn only there.
     int hud_rows;
-    // Stage life (life.h): the stage being fought on (a word holding the
-    // game's number for it) and the camera's position across (a word, 24.8
-    // picture pixels), and what each stage gets; stages not listed get
-    // nothing.
+    // Stage life (life.h): the stage being fought on (a byte holding the
+    // game's number for it, set for every fight, one- or two-player) and the
+    // camera's position across (a word, 24.8 picture pixels), and what each
+    // stage gets; stages not listed get nothing. stage_alt: a byte that, when
+    // set, says stage stage_alt_of is drawn as stage stage_alt_is instead
+    // (KI1 loads its lava ring as stage 5, the canyon, with a flag).
     uint32_t stage, camera_x;
+    uint32_t stage_alt;
+    int stage_alt_of, stage_alt_is;
     const stage_life_t *stage_life;
     int stage_life_n;
 

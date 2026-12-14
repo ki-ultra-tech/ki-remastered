@@ -6,6 +6,7 @@
 // it would have in the air. Rows were picked from fight frames.
 static const stage_life_t ki2_life[] = {
     // stage particles                                      wind  mist      haze  ground  horizon  heat   storm
+    {   0, { { LIFE_DUST, 50 } },                             3, 0x9c7450,  20,  35, 150, false, false }, // the castle's hall, by the fire
     {   1, { { LIFE_RAIN, 80 } },                           -20, 0x7b9384,  35,  40, 130, false, true  }, // the jungle swamp
     {   3, { { LIFE_SNOW, 90 } },                            18, 0xe4ecf8,  35,  30, 140, false, false }, // the wreck in the snow
     {   4, { { LIFE_FIREFLIES, 50 }, { LIFE_DUST, 40 } },     3, 0x6c9360,  30,  35, 140, false, false }, // the wreck in the jungle
@@ -62,8 +63,9 @@ const game_t game_ki2 = {
     .floor = 0x8801dda4, .floor_op = 0x24845000, .floor_flat = 0x8801dfc4, .floor_ret = 0x8801cfb4,
     .floor_vars = { 0x887d5000, 0x887feb38, 121 },
     .hud_rows = 32,                     // the clock glows: rows 0-31
-    // found by comparing fights on each stage, and walking
-    .stage = 0x7fea58, .camera_x = 0x7f5680,
+    // found by comparing fights on each stage, and walking; the stage is
+    // the one the game picks for every fight, one- or two-player
+    .stage = 0x7f5706, .camera_x = 0x7f5680,
     .stage_life = ki2_life, .stage_life_n = sizeof ki2_life / sizeof ki2_life[0],
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;

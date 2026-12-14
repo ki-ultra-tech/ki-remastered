@@ -158,7 +158,14 @@ static GLuint program(const char *vs, const char *fs)
     p_glDeleteShader(f);
     GLint ok;
     p_glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    return ok ? p : 0;
+    if (!ok) {
+        char log[2048];
+        p_glGetProgramInfoLog(p, sizeof log, NULL, log);
+        fprintf(stderr, "life: shader link error:\n%s\n", log);
+        p_glDeleteProgram(p);
+        return 0;
+    }
+    return p;
 }
 
 static void sampler(GLuint p, const char *name, int unit)
@@ -217,7 +224,10 @@ static bool init_gl(void)
     if (ready_gl || failed) return ready_gl;
     failed = true;                  // until it works
     if (!(prog_part = program(vs_part, fs_part)) || !(prog_mist = program(vs_pic, fs_mist)) ||
-        !(prog_flash = program(vs_pic, fs_flash)) || !(prog_heat = program(vs_pic, fs_heat))) return false;
+        !(prog_flash = program(vs_pic, fs_flash)) || !(prog_heat = program(vs_pic, fs_heat))) {
+        fprintf(stderr, "life: no stage life (its shaders didn't build)\n");
+        return false;
+    }
     sampler(prog_part, "stage", 1);
     sampler(prog_mist, "noise", 0); sampler(prog_mist, "stage", 1);
     sampler(prog_flash, "stage", 1);

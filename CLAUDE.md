@@ -279,7 +279,7 @@ They are the game's art (never commit them).
 `KI2_HD_WAIT=1` loads all art at once instead of on the worker thread, `KI2_HD_BUDGET_MB` the GPU memory for art (1024),
 `KI2_HD_STATS=1` prints how many sprites and backdrops were drawn in HD every 120 presented frames.
 With glow, soft shadows or stage life on (`video.glow`, `video.soft_shadows`, `video.stage_life`), `KI2_HD_SHOT` includes them,
-and `KI2_FX_DEBUG=1` lists each presented frame's glow draws.
+and `KI2_FX_DEBUG=1` lists each presented frame's glow draws, `KI2_LIFE_DEBUG=1` the stage stage life reads each second.
 The emulation never reads anything of the HD code: the regression hash is the same with it on.
 Packs, extracted sprites and HD screenshots are the game's art: never commit them.
 `KI2_VIRTUAL_PADS="Name,Name,?Name"` attaches SDL virtual gamepads at startup, in that order

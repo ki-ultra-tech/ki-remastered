@@ -42,6 +42,7 @@ What each stage gets:
 
 | Killer Instinct 2 | |
 |---|---|
+| The castle's hall | dust in the firelight, warm haze |
 | The jungle swamp | rain, mist, lightning |
 | The wreck in the snow | snow |
 | The wreck in the jungle | fireflies and dust |
@@ -78,16 +79,23 @@ even where the stage's own art is one flat picture.
 
 `life.c` reads three things from the game's RAM, only reading:
 
-- the stage being fought on: a word at profile `stage` (KI1 `0x8dc28`, KI2
-  `0x7fea58`) holding the game's number for it, which picks the stage's
-  entry in the profile's `stage_life` table (`game_ki1.c`, `game_ki2.c`);
+- the stage being fought on: a byte at profile `stage` (KI1 `0x8623a`, KI2
+  `0x7f5706`) holding the game's number for it, which picks the stage's
+  entry in the profile's `stage_life` table (`game_ki1.c`, `game_ki2.c`).
+  Both games set it as they pick the stage for every fight, one- or
+  two-player. (KI1's `0x8dc28`, which an earlier version read, holds only
+  the last random pick of a two-player fight or a demo, so one-player
+  fights got nothing.) KI1 loads its ring over lava as stage 5, the canyon,
+  with the byte at `0x34f3a` set; profile `stage_alt` says so, and the
+  table has it as 20;
 - the camera's position across: a word at profile `camera_x` (KI1
   `0x861c0`, KI2 `0x7f5680`), in 24.8 picture pixels;
 - whether a fight is on: the fighters' blocks (profile `fighter_p1`), as
   training mode reads them.
 
-They were found by comparing headless fights on each stage, and walking
-(KI1 1.5d; not checked on 1.4). Every particle is a function of the frame
+They were found by comparing headless fights on each stage, one- and
+two-player, and walking, and checked in the code that picks the stage
+(KI1 1.5d and KI2 L1.4; KI1 1.4 not checked). Every particle is a function of the frame
 number: where it starts, how it falls, drifts, spins or flickers, all from
 a hash of its number. Nothing is kept from frame to frame except the fade,
 so rewind, run-ahead and netplay rollbacks show the air where it would be.
@@ -123,8 +131,10 @@ in front of them.
 ## Limits
 
 - Stages not in the table get nothing (KI1 has a few not seen in testing;
-  KI2's numbers 0, 2, 9, 10, 13 and 14 weren't reached). Adding one is a
-  row in the profile.
+  KI2's numbers 2, 9, 10, 13 and 14 weren't reached). Adding one is a
+  row in the profile. `KI2_LIFE_DEBUG=1` prints, every second of a drawn
+  frame, the stage number it reads, whether a fight is on, the camera and
+  how far it has faded in, and says when a stage isn't in the table.
 - The horizon rows, colours and amounts were tuned by eye from 4K
   screenshots of one camera position per stage.
 - Not with a libretro shader preset (the same as HD sprites and glow), or
@@ -135,6 +145,8 @@ in front of them.
 - `tools/regress.sh` must give the same hash with it on as off. Run the
   command in the script by hand with `--set video.stage_life=strong` and
   `KI2_HD_SHOT` frames in the fight, so the drawing runs too.
+- Test a one-player fight as well as two-player ones: the games pick
+  their stages differently for each.
 - `KI2_HD_SHOT=F1,F2,...` in a headless run writes `hd_<F>.png` with it at
   3840x2160 (with HD art if `KI2_HD` is given). A shot fades straight to
   full strength.
