@@ -20,6 +20,7 @@ typedef struct {
     bool backdrop;                  // bg_<hash>.png, no palette or colour indices
     bool tiled;                     // a floor's texture: repeats both ways
     int state, w, h;
+    int iw, ih;                     // its colour indices: the sprite's own size
     uint8_t *rgba;                  // decoded, not yet uploaded
     uint16_t *ref;                  // the palette the art was made with
     GLuint art, idx;
@@ -121,6 +122,8 @@ static void upload(art_t *a, const uint8_t *index, int w, int h)
     a->bytes = (size_t)a->w * a->h * 4 * (mip ? 4 : 3) / 3;    // with mipmaps
     if (index) {
         a->idx = texture(GL_NEAREST);
+        a->iw = w;
+        a->ih = h;
         p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         p_glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, w, h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, index);
         p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -207,8 +210,14 @@ static const char *fs_hd =
     "#version 120\n"
     "uniform sampler2D art, idx, cover, pal;\n"
     "uniform float order, row, opacity, glow;\n"
+    "uniform vec2 isz;\n"
     "uniform vec4 clip;\n"
     "varying vec2 tc, pic;\n"
+    "vec4 recolour(vec2 p) {\n"
+    "    float i = texture2D(idx, p).r * 255.0;\n"
+    "    if (i > 127.5) return vec4(0.0);\n"
+    "    return vec4(texture2D(pal, vec2((floor(i + 0.5) + 0.5) / 128.0, row)).rgb * 2.0 - 1.0, 1.0);\n"
+    "}\n"
     "void main() {\n"
     "    if (pic.x < clip.x || pic.x >= clip.z || pic.y < clip.y || pic.y >= clip.w) discard;\n"
     "    if (texture2D(cover, pic / vec2(320.0, 240.0)).r * 255.0 > order + 0.5) discard;\n"
@@ -217,8 +226,10 @@ static const char *fs_hd =
     "        float s = clamp(dot(c.rgb, vec3(1.0 / 3.0)) * 31.0, 0.0, 31.0), i = min(floor(s), 30.0);\n"
     "        c.rgb = mix(texture2D(pal, vec2((i + 0.5) / 128.0, row)).rgb, texture2D(pal, vec2((i + 1.5) / 128.0, row)).rgb, s - i);\n"
     "    } else {\n"
-    "        float i = texture2D(idx, tc).r * 255.0;\n"
-    "        if (i < 127.5) c.rgb += texture2D(pal, vec2((floor(i + 0.5) + 0.5) / 128.0, row)).rgb * 2.0 - 1.0;\n"
+    "        vec2 q = tc * isz - 0.5, f = fract(q), b = (q - f + 0.5) / isz, e = 1.0 / isz;\n"
+    "        vec4 d = recolour(b) * (1.0 - f.x) * (1.0 - f.y) + recolour(b + vec2(e.x, 0.0)) * f.x * (1.0 - f.y) +\n"
+    "                 recolour(b + vec2(0.0, e.y)) * (1.0 - f.x) * f.y + recolour(b + e) * f.x * f.y;\n"
+    "        if (d.w > 0.0) c.rgb += d.rgb / d.w;\n"
     "    }\n"
     "    gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a * opacity);\n"
     "}\n";
@@ -621,7 +632,7 @@ void hd_gl_draw(void)
     p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     GLint u_order = p_glGetUniformLocation(prog, "order"), u_row = p_glGetUniformLocation(prog, "row");
     GLint u_clip = p_glGetUniformLocation(prog, "clip"), u_opacity = p_glGetUniformLocation(prog, "opacity");
-    GLint u_glow = p_glGetUniformLocation(prog, "glow");
+    GLint u_glow = p_glGetUniformLocation(prog, "glow"), u_isz = p_glGetUniformLocation(prog, "isz");
     p_glEnableVertexAttribArray(0);
     p_glEnableVertexAttribArray(1);
     for (int k = 0; k < nitems; k++) {
@@ -634,6 +645,7 @@ void hd_gl_draw(void)
         p_glUniform1f(u_order, (GLfloat)it->order);
         p_glUniform1f(u_opacity, it->translucent ? 0.5f : 1.0f);
         p_glUniform1f(u_glow, it->glow ? 1.0f : 0.0f);
+        p_glUniform2f(u_isz, (GLfloat)(a->iw > 0 ? a->iw : 1), (GLfloat)(a->ih > 0 ? a->ih : 1));
         p_glBlendFunc(GL_SRC_ALPHA, it->glow ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         p_glUniform1f(u_row, (k + 0.5f) / 256.0f);
         p_glUniform4f(u_clip, (GLfloat)it->clip_x0, (GLfloat)it->clip_y0, (GLfloat)it->clip_x1, (GLfloat)it->clip_y1);
