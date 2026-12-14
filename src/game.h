@@ -18,7 +18,7 @@ typedef struct {
     int haze, ground_mist;      // how thick, 0-100: haze round the far ground, mist on the floor
     int horizon;                // the picture row where the far ground meets the sky
     bool heat, storm;           // heat shimmer over the ground; lightning in the sky
-    int fog;                    // 0-100: a soft veil over the whole stage, thickest low, for a misty one
+    int fog;                    // 0-100: a bank of mist high over the stage, above the fighters' heads
 } stage_life_t;
 
 typedef struct {

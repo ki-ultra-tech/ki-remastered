@@ -61,10 +61,10 @@ static const char *fs_part =
 
 // The air: haze round the far ground, which hardly moves with the camera,
 // and mist on the floor, which moves with it (and the wind), both from a
-// tiling noise at two sizes, and on a misty stage fog, a soft veil drifting
-// slowly over all of it. Behind the fighters (front 0) where the stage
-// shows; in front of them (front 1), only round their feet, moving a
-// little faster, nearer, and a thin part of the fog.
+// tiling noise at two sizes, and on a misty stage fog, a bank of mist
+// drifting slowly high over the stage, above the fighters' heads. Behind
+// the fighters (front 0) where the stage shows; in front of them (front 1),
+// only the floor mist round their feet, moving a little faster, nearer.
 static const char *fs_mist =
     "#version 120\n"
     "uniform sampler2D noise, stage;\n"
@@ -87,9 +87,12 @@ static const char *fs_mist =
     "    float m1 = n(vec2((pic.x + cam * k + wind * t * 0.8) / 170.0, pic.y / 55.0 - t * 0.012));\n"
     "    float m2 = n(vec2((pic.x + cam * k + wind * t * 1.4) / 70.0 + 0.37, pic.y / 28.0 + t * 0.021));\n"
     "    a += 1.3 * mist * g * smoothstep(0.3, 0.75, m1 * 0.65 + m2 * 0.45);\n"
-    "    float f = n(vec2((pic.x + cam * 0.6 * k + wind * t * 0.5) / 420.0, pic.y / 160.0 + t * 0.004));\n"
-    "    float low = smoothstep(horizon - 90.0, 240.0, pic.y);\n"
-    "    a += fog * (0.5 + 0.6 * f) * (front > 0.5 ? 0.2 * low : 0.5 + 0.5 * low);\n"
+    "    if (front < 0.5) {\n"
+    "        float f1 = n(vec2((pic.x + cam * 0.35 + wind * t * 0.6) / 260.0, pic.y / 70.0 + t * 0.003));\n"
+    "        float f2 = n(vec2((pic.x + cam * 0.35 + wind * t * 1.1) / 110.0 + 0.53, pic.y / 35.0 - t * 0.005));\n"
+    "        float bank = smoothstep(20.0, 55.0, pic.y) * (1.0 - smoothstep(ground - 145.0, ground - 108.0, pic.y));\n"
+    "        a += fog * bank * (0.3 + 0.9 * smoothstep(0.3, 0.8, f1 * 0.6 + f2 * 0.5));\n"
+    "    }\n"
     "    a = min(a, 0.8) * level;\n"
     "    if (front < 0.5) a *= texture2D(stage, pic / vec2(320.0, 240.0)).r;\n"
     "    gl_FragColor = vec4(colour, a);\n"
