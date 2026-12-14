@@ -599,11 +599,63 @@ static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int i = 0; i < nvf; i++) vf_watchers[i](&d);
 }
 
+/* The movies (profile movie): the character intros and the like, coded
+   much as JPEG is, a frame at a time straight into a framebuffer, in
+   16x16 blocks, k1 of them across. Each frame is new, so it's passed on as
+   a video frame made of one picture: the frame itself. Called with k0 = where
+   its top left goes; on returning (movie_ret) k0 is a row of blocks past
+   the last, 10240 bytes each. */
+static uint32_t mv_start;
+static bool mv_checked, mv_off, mv_in;
+
+static void on_movie(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)link; (void)user;
+    if (mv_off) return;
+    if (!mv_checked) {
+        uint32_t op;
+        if (!hook_peek(game.movie + 16, &op, 4)) return;
+        if (op != game.movie_op) { mv_off = true; return; }
+        mv_checked = true;
+    }
+    if (pc == game.movie) {
+        mv_start = (uint32_t)c->r[26] & 0x1fffffff;
+        mv_in = true;
+        return;
+    }
+    if (!mv_in) return;
+    mv_in = false;
+    uint32_t end = (uint32_t)c->r[26] & 0x1fffffff, base = mv_start >= 0x58000 ? 0x58000 : 0x30000;
+    int across = (int)(c->r[27] & 0xff), rows = (int)((end - mv_start) / 10240) * 16;
+    int at = (int)(mv_start - base) / 2, x0 = at % 320, y0 = at / 320, w = across * 16;
+    if (mv_start < 0x30000 || end <= mv_start || w <= 0 || x0 + w > 320 || y0 + rows > 240) return;
+    static uint16_t px[320 * 240], pic[320 * 240];
+    static uint8_t pic_of[320 * 240];
+    static int16_t src[320 * 240 * 2];
+    if (!hook_peek(0x80000000u | base, px, sizeof px)) return;
+    memset(pic_of, 0, sizeof pic_of);
+    for (int y = 0; y < rows; y++)
+        for (int x = 0; x < w; x++) {
+            int p = (y0 + y) * 320 + x0 + x;
+            pic[y * w + x] = px[p];
+            pic_of[p] = 1;
+            src[2 * p] = (int16_t)(2 * x);
+            src[2 * p + 1] = (int16_t)y;
+        }
+    bgframe_draw_t d = { px, base == 0x58000, 1, { { 0 } }, pic_of, src, true, x0, y0 };
+    d.pic[0] = (bg_picture_t){ sprite_hash(pic, (size_t)w * rows * 2), pic, w, rows, false };
+    for (int i = 0; i < nvf; i++) vf_watchers[i](&d);
+}
+
 bool bgframes_watch(bgframe_watch_fn fn)
 {
-    if (!game.bgvideo || nvf == MAX_WATCH) return false;
+    if ((!game.bgvideo && !game.movie) || nvf == MAX_WATCH) return false;
     vf_watchers[nvf++] = fn;
-    if (!vf_hooked) vf_hooked = hook_add(game.bgvideo, on_bgvideo, NULL) && hook_add(game.bgvideo_ret, on_bgvideo, NULL);
+    if (!vf_hooked) {
+        vf_hooked = true;
+        if (game.bgvideo) vf_hooked = hook_add(game.bgvideo, on_bgvideo, NULL) && hook_add(game.bgvideo_ret, on_bgvideo, NULL);
+        if (game.movie) vf_hooked = vf_hooked && hook_add(game.movie, on_movie, NULL) && hook_add(game.movie_ret, on_movie, NULL);
+    }
     return vf_hooked;
 }
 

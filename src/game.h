@@ -90,6 +90,9 @@ typedef struct {
     // eighths of the way on.
     uint32_t bgvideo, bgvideo_op, bgvideo_ret, bgvideo_vars[3];
     int bgvideo_format;
+    // The movie decoder (sprites.c): one frame straight into a framebuffer,
+    // in 16x16 blocks; the instruction 16 bytes in, and where it returns to.
+    uint32_t movie, movie_op, movie_ret;
     // The routines that draw the floor a polygon at a time (sprites.c):
     // filled with a texture tiled over the ground in perspective (floor;
     // floor_op is the instruction 16 bytes in) or with a colour

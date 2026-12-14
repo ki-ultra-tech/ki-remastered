@@ -152,6 +152,39 @@ static void take_after(list_t *l, int b)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+// A movie's frame is decoded into a framebuffer once and shown for a few
+// frames, with other things drawn over it each time: it stays in the
+// buffer's list for as long as the buffer still mostly shows it.
+typedef struct { bool has; uint64_t hash; int x0, y0, w, rows; uint16_t px[320 * 240]; } still_t;
+static still_t stills[2];
+
+static void put_still(list_t *l, const still_t *m)
+{
+    if (l->nb == MAX_BACKDROPS) return;
+    hd_backdrop_t *b = &l->b[l->nb++];
+    memset(b, 0, sizeof *b);
+    b->hash = m->hash; b->width = m->w; b->rows = m->rows; b->layer = l->nb;
+    b->x0 = m->x0; b->y0 = m->y0; b->x1 = m->x0 + m->w; b->y1 = m->y0 + m->rows;
+    for (int y = 0; y < m->rows; y++)
+        for (int x = 0; x < m->w; x++) {
+            int p = (m->y0 + y) * 320 + m->x0 + x;
+            l->bd[p] = m->px[y * m->w + x];
+            l->bd_layer[p] = (uint8_t)l->nb;
+            l->bd_src[2 * p] = (int16_t)(2 * x);
+            l->bd_src[2 * p + 1] = (int16_t)y;
+        }
+}
+
+static bool still_there(const still_t *m, int b)
+{
+    const uint16_t *fb = buffer_pixels(b);
+    int same = 0;
+    for (int y = 0; y < m->rows; y++)
+        for (int x = 0; x < m->w; x++)
+            same += fb[(m->y0 + y) * 320 + m->x0 + x] == m->px[y * m->w + x];
+    return same * 10 >= m->w * m->rows * 9;
+}
+
 // The list of a framebuffer the game is drawing into: a new one if what it
 // had was shown.
 static list_t *begin(int b)
@@ -161,6 +194,9 @@ static list_t *begin(int b)
         l->n = 0; l->used = 0; l->nb = 0;
         l->presented = l->full = false;
         memset(l->bd_layer, 0, 320 * 240);
+        still_t *m = &stills[b];
+        if (m->has) m->has = still_there(m, b);
+        if (m->has) put_still(l, m);
     }
     return l;
 }
@@ -281,6 +317,15 @@ static void on_bgframe(const bgframe_draw_t *s)
 {
     for (int k = 0; k < s->npics; k++) want_art(&s->pic[k]);
     list_t *l = begin(s->buffer);
+    if (s->still) {
+        still_t *m = &stills[s->buffer];
+        const bg_picture_t *pic = &s->pic[0];
+        m->has = true; m->hash = pic->hash; m->w = pic->width; m->rows = pic->rows;
+        m->x0 = s->x0; m->y0 = s->y0;
+        memcpy(m->px, pic->pixels, (size_t)pic->width * pic->rows * 2);
+        put_still(l, m);
+        return;
+    }
     int layer[BGFRAME_PICS] = { 0 };    // -1: no room
     for (int p = 0; p < 320 * 240; p++) {
         int k = s->pic_of[p] - 1;
@@ -389,7 +434,12 @@ void hd_vblank(int b)
     if (!on) return;
     list_t *l = &lists[b];
     if (l->presented) {                             // nothing new drawn into it
-        if (shown_buffer != b) shown.n = shown.nb = 0;   // and it isn't what was shown: unknown
+        if (shown_buffer != b) {                    // and it isn't what was shown: unknown,
+            shown.n = shown.nb = 0;                 // but for a movie's frame still there
+            memset(shown.bd_layer, 0, 320 * 240);
+            if (stills[b].has && still_there(&stills[b], b)) put_still(&shown, &stills[b]);
+            shown_buffer = b;
+        }
         return;
     }
     take_after(l, b);

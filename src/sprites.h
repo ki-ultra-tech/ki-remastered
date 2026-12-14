@@ -91,6 +91,10 @@ typedef struct {
     const uint8_t *pic_of;      // 320x240: 1 + the picture each pixel came from, 0 unknown
     const int16_t *src;         // 320x240 x 2: where in it: x in half pixels (odd: the
                                 // mean of two pixels side by side), y
+    // A movie's frame: one picture, put at x0, y0 and shown for a few frames
+    // with other things drawn over it
+    bool still;
+    int x0, y0;
 } bgframe_draw_t;
 
 typedef void (*bgframe_watch_fn)(const bgframe_draw_t *d);
