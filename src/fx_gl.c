@@ -1,6 +1,6 @@
-// Lighting and effects, the OpenGL side (see fx.h): the glow blurred at
-// three sizes offscreen and added over the picture; light from the glows
-// and soft shadows blended into it.
+// Glow and soft shadows, the OpenGL side (see fx.h): the glow blurred at
+// three sizes offscreen and added over the picture; the shadows blurred and
+// multiplied into it.
 #include "fx.h"
 #include "config.h"
 #include "gl_funcs.h"
@@ -15,12 +15,12 @@
 enum { LEVELS = 3 };                // the glow's blurs: 320x240, 160x120, 80x60
 
 static bool ready_gl, failed;
-static GLuint prog_blur, prog_glow, prog_light, prog_shadow, prog_copy;
-static GLuint tex_glow, tex_mask, tex_dark, tex_pic;
+static GLuint prog_blur, prog_glow, prog_shadow, prog_copy;
+static GLuint tex_glow, tex_stage, tex_dark, tex_pic;
 static GLuint fbo[LEVELS][2], tex_lv[LEVELS][2];    // [1]: the blur across, [0]: then down
 static GLuint fbo_dark[2][2], tex_soft[2][2];     // shadows a little and a lot blurred
 static fx_frame_t fr;
-static bool do_glow, do_light, do_dark;
+static bool do_glow, do_dark;
 
 static const char *vs_quad =
     "#version 120\n"
@@ -60,53 +60,17 @@ static const char *fs_glow =
     "    gl_FragColor = vec4(c, 1.0);\n"
     "}\n";
 
-// Light from the glows, multiplied in. On the fighters (kind 1), round
-// each, more on the edges that face it. On the stage (kind 0): the floor
-// as if seen from in front, the light ground - y above it where the
-// fighters stand, a row of the floor deeper than it is high; and a little
-// round each, on whatever is behind it.
-static const char *fs_light =
-    "#version 120\n"
-    "uniform sampler2D mask, glow;\n"
-    "uniform vec4 lp[8];\n"
-    "uniform vec3 lc[8];\n"
-    "uniform float kind, gain, ground;\n"
-    "varying vec2 uv;\n"
-    "float fall(float r) { r = clamp(1.0 - r * r, 0.0, 1.0); return r * r; }\n"
-    "void main() {\n"
-    "    vec2 p = uv * vec2(320.0, 240.0);\n"
-    "    vec4 m = texture2D(mask, uv);\n"
-    "    float on = kind < 0.5 ? m.r : m.g;\n"
-    "    if (on <= 0.0) discard;\n"
-    "    vec3 l = vec3(0.0);\n"
-    "    for (int i = 0; i < 8; i++) {\n"
-    "        vec2 d = p - lp[i].xy;\n"
-    "        float a;\n"
-    "        if (kind > 0.5) {\n"
-    "            vec2 to = -d / max(length(d), 1.0);\n"
-    "            float facing = 1.0 - texture2D(mask, (p + to * 3.0) / vec2(320.0, 240.0)).g;\n"
-    "            a = fall(length(d) / lp[i].z) * (0.35 + 0.65 * facing);\n"
-    "        } else {\n"
-    "            float h = max(ground - lp[i].y, 0.0), z = (p.y - ground) * 2.5;\n"
-    "            a = fall(length(vec3(d.x, h, z)) / lp[i].z) + 0.4 * fall(length(d) / (0.6 * lp[i].z));\n"
-    "        }\n"
-    "        l += lc[i] * a;\n"
-    "    }\n"
-    "    float e = dot(texture2D(glow, uv).rgb, vec3(1.0 / 3.0));\n"
-    "    gl_FragColor = vec4(l * on * gain * (1.0 - e), 1.0);\n"
-    "}\n";
-
 // Soft shadows, where the stage shows: sharp where the fighters stand,
 // softer further off (a shadow's far end is the top of the fighter, far
 // from the floor): between a little and a lot of blur.
 static const char *fs_shadow =
     "#version 120\n"
-    "uniform sampler2D sharp, soft, mask;\n"
+    "uniform sampler2D sharp, soft, stage;\n"
     "uniform float ground;\n"
     "varying vec2 uv;\n"
     "void main() {\n"
     "    float t = clamp((uv.y * 240.0 - ground) / 24.0, 0.0, 1.0);\n"
-    "    float s = mix(texture2D(sharp, uv).r, texture2D(soft, uv).r, t) * texture2D(mask, uv).r;\n"
+    "    float s = mix(texture2D(sharp, uv).r, texture2D(soft, uv).r, t) * texture2D(stage, uv).r;\n"
     "    gl_FragColor = vec4(vec3(s), 1.0);\n"
     "}\n";
 
@@ -185,15 +149,14 @@ bool fx_gl_init(void)
 {
     if (ready_gl || failed) return ready_gl;
     failed = true;                  // until it works
-    if (!(prog_blur = program(fs_blur)) || !(prog_glow = program(fs_glow)) || !(prog_light = program(fs_light)) ||
-        !(prog_shadow = program(fs_shadow)) || !(prog_copy = program(fs_copy))) return false;
+    if (!(prog_blur = program(fs_blur)) || !(prog_glow = program(fs_glow)) || !(prog_shadow = program(fs_shadow)) ||
+        !(prog_copy = program(fs_copy))) return false;
     sampler(prog_blur, "tex", 0);
     sampler(prog_glow, "b0", 0); sampler(prog_glow, "b1", 1); sampler(prog_glow, "b2", 2);
-    sampler(prog_light, "mask", 0); sampler(prog_light, "glow", 1);
-    sampler(prog_shadow, "sharp", 0); sampler(prog_shadow, "soft", 1); sampler(prog_shadow, "mask", 2);
+    sampler(prog_shadow, "sharp", 0); sampler(prog_shadow, "soft", 1); sampler(prog_shadow, "stage", 2);
     sampler(prog_copy, "tex", 0);
     tex_glow = texture(320, 240, GL_RGB, GL_LINEAR);
-    tex_mask = texture(320, 240, GL_RGBA, GL_LINEAR);
+    tex_stage = texture(320, 240, GL_LUMINANCE, GL_LINEAR);
     tex_dark = texture(320, 240, GL_LUMINANCE, GL_LINEAR);
     tex_pic = texture(320, 240, GL_BGRA, GL_NEAREST);
     for (int k = 0; k < LEVELS; k++)
@@ -242,13 +205,14 @@ bool fx_gl_prepare(uint32_t *picture)
     if (!fx_gl_init() || !fx_on()) return false;
     fx_prepare(picture, &fr);
     do_glow = cfg.glow && fr.any_glow;
-    do_light = cfg.lighting && fr.nlight;
     do_dark = cfg.soft_shadows && fr.any_dark;
-    if (!do_glow && !do_light && !do_dark) return cfg.soft_shadows;    // shadows may have been taken out
+    if (!do_glow && !do_dark) return cfg.soft_shadows;     // shadows may have been taken out
     p_glActiveTexture(GL_TEXTURE0);
-    upload(tex_mask, GL_RGBA, fr.mask);
-    if (do_glow || do_light) upload(tex_glow, GL_RGB, fr.glow);
-    if (do_dark) upload(tex_dark, GL_LUMINANCE, fr.dark);
+    if (do_glow) upload(tex_glow, GL_RGB, fr.glow);
+    if (do_dark) {
+        upload(tex_stage, GL_LUMINANCE, fr.stage);
+        upload(tex_dark, GL_LUMINANCE, fr.dark);
+    }
     p_glDisable(GL_BLEND);
     p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     p_glEnableVertexAttribArray(0);
@@ -275,37 +239,6 @@ static void draw_quad(void)
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-static void draw_light(float kind)
-{
-    static const float gain[3] = { 0.0f, 0.6f, 1.2f };
-    GLfloat lp[FX_LIGHTS][4] = { { 0 } }, lc[FX_LIGHTS][3] = { { 0 } };
-    for (int i = 0; i < fr.nlight; i++) {
-        const fx_light_t *l = &fr.light[i];
-        lp[i][0] = l->x; lp[i][1] = l->y; lp[i][2] = l->radius; lp[i][3] = 0;
-        lc[i][0] = l->r; lc[i][1] = l->g; lc[i][2] = l->b;
-    }
-    for (int i = fr.nlight; i < FX_LIGHTS; i++) lp[i][2] = 1;
-    p_glUseProgram(prog_light);
-    // GL 2.1 has no glUniform4fv in our table: one at a time
-    char name[16];
-    for (int i = 0; i < FX_LIGHTS; i++) {
-        snprintf(name, sizeof name, "lp[%d]", i);
-        p_glUniform4f(p_glGetUniformLocation(prog_light, name), lp[i][0], lp[i][1], lp[i][2], lp[i][3]);
-        snprintf(name, sizeof name, "lc[%d]", i);
-        p_glUniform3f(p_glGetUniformLocation(prog_light, name), lc[i][0], lc[i][1], lc[i][2]);
-    }
-    p_glUniform1f(p_glGetUniformLocation(prog_light, "kind"), kind);
-    p_glUniform1f(p_glGetUniformLocation(prog_light, "ground"), fr.ground);
-    p_glUniform1f(p_glGetUniformLocation(prog_light, "gain"), gain[cfg.lighting < 0 || cfg.lighting > 2 ? 1 : cfg.lighting] * (kind > 0.5f ? 1.0f : 0.7f));
-    p_glActiveTexture(GL_TEXTURE1);
-    p_glBindTexture(GL_TEXTURE_2D, tex_glow);
-    p_glActiveTexture(GL_TEXTURE0);
-    p_glBindTexture(GL_TEXTURE_2D, tex_mask);
-    p_glEnable(GL_BLEND);
-    p_glBlendFunc(GL_DST_COLOR, GL_ONE);        // what is there, times 1 + the light
-    draw_quad();
-}
-
 void fx_gl_ground(void)
 {
     if (!ready_gl) return;
@@ -313,7 +246,7 @@ void fx_gl_ground(void)
         p_glUseProgram(prog_shadow);
         p_glUniform1f(p_glGetUniformLocation(prog_shadow, "ground"), fr.ground);
         p_glActiveTexture(GL_TEXTURE2);
-        p_glBindTexture(GL_TEXTURE_2D, tex_mask);
+        p_glBindTexture(GL_TEXTURE_2D, tex_stage);
         p_glActiveTexture(GL_TEXTURE1);
         p_glBindTexture(GL_TEXTURE_2D, tex_soft[1][0]);
         p_glActiveTexture(GL_TEXTURE0);
@@ -322,7 +255,6 @@ void fx_gl_ground(void)
         p_glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);     // what is there, times 1 - the darkness
         draw_quad();
     }
-    if (do_light) draw_light(0.0f);
     p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     p_glDisable(GL_BLEND);
 }
@@ -330,7 +262,6 @@ void fx_gl_ground(void)
 void fx_gl_over(void)
 {
     if (!ready_gl) return;
-    if (do_light) draw_light(1.0f);
     if (do_glow) {
         static const float strength[3] = { 0.0f, 0.6f, 1.1f };
         float s = strength[cfg.glow < 0 || cfg.glow > 2 ? 1 : cfg.glow];

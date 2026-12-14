@@ -99,8 +99,6 @@ static void build_table(void)
         "draw the sprites from an HD pack made on this PC (hd/ki1 or hd/ki2 here; see tools/upscale.py)", 0);
     add("video", "glow", T_ENUM, &cfg.glow, "off",
         "off (as the arcade), subtle, strong: a soft glow round fireballs, flames, ice and hit flashes", effect_names);
-    add("video", "lighting", T_ENUM, &cfg.lighting, "off",
-        "off (as the arcade), subtle, strong: fireballs and flames light the floor and the fighters near them", effect_names);
     add("video", "soft_shadows", T_BOOL, &cfg.soft_shadows, "no", "the fighters' shadows with soft edges", 0);
     add("video", "pacing", T_ENUM, &cfg.pacing, "auto",
         "audio: original 58.96 Hz timed by the sound card; vsync: tear-free, one frame per refresh on"

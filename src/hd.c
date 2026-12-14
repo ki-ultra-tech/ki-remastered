@@ -861,7 +861,7 @@ int hd_draws(hd_draw_t *out, int max)
         if (d->after == NONE || d->text) continue;
         hd_draw_t *o = &out[n++];
         o->hash = d->hash;
-        o->glow = d->glow; o->darkens = d->darkens; o->translucent = d->translucent; o->plain = d->plain;
+        o->glow = d->glow; o->darkens = d->darkens; o->translucent = d->translucent;
         o->x0 = d->x0; o->y0 = d->y0; o->x1 = d->x1; o->y1 = d->y1;
         o->rx = d->rx; o->ry = d->ry; o->rw = d->rw; o->rh = d->rh;
         o->under = &shown.pool[d->under];

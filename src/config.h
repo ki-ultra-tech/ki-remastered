@@ -37,8 +37,7 @@ typedef struct {
     char shader_params[1024];  // "name=value;..." changed parameters of that preset
     int  pacing;
     bool hd_sprites;           // draw sprites from the HD pack in data_dir()/hd/<game>/ (hd.h)
-    int  glow;                 // lighting and effects (fx.h): 0 off, 1 subtle, 2 strong
-    int  lighting;             // light from the glows on the stage and fighters, the same
+    int  glow;                 // effects (fx.h): bloom round glows, 0 off, 1 subtle, 2 strong
     bool soft_shadows;
 
     int  volume;               // 0-100

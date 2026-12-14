@@ -886,7 +886,7 @@ int main(int argc, char **argv)
         snprintf(pack, sizeof pack, "%shd/%s", data_dir(), game.id);
         if (!hd_init(pack)) fprintf(stderr, "hd: no HD sprites for %s\n", game.title);
     }
-    fx_init();                              // lighting and effects, if chosen
+    fx_init();                              // glow and soft shadows, if chosen
     if (getenv("KI2_LOAD_MODULE")) {        // testing: a module built by hand
         char err[512];
         if (!rec_build_load_file(getenv("KI2_LOAD_MODULE"), err, sizeof err)) fprintf(stderr, "%s\n", err);

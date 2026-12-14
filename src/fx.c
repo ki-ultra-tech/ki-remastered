@@ -1,10 +1,9 @@
-// Lighting and effects, the side that reads the game's draws (see fx.h).
+// Glow and soft shadows, the side that reads the game's draws (see fx.h).
 #include "fx.h"
 #include "config.h"
 #include "game.h"
 #include "hd.h"
 #include "mem.h"
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +11,7 @@
 #define MAX_DRAWS 256
 #define OTHER 255                   // owner: something that isn't a sprite drew there last
 
-bool fx_wanted(void) { return cfg.glow || cfg.lighting || cfg.soft_shadows; }
+bool fx_wanted(void) { return cfg.glow || cfg.soft_shadows; }
 
 bool fx_init(void)
 {
@@ -28,74 +27,8 @@ static uint32_t xrgb(uint16_t p)
     return (r << 19 | (r >> 2) << 16) | (g << 11 | (g >> 2) << 8) | (b << 3 | b >> 2);
 }
 
-// Over the scoreboard: its glows (KI2's clock) neither glow nor light.
+// Over the scoreboard: its glows (KI2's clock) get no bloom.
 static bool in_hud(const hd_draw_t *d) { return d->y1 <= game.hud_rows && d->ry + d->rh <= game.hud_rows + 3; }
-
-// A sprite that casts a shadow this frame is a fighter (or something else
-// standing on the floor): the game draws the shadow from the same sprite.
-static bool casts_shadow(const hd_draw_t *dr, int n, uint64_t hash)
-{
-    for (int i = 0; i < n; i++)
-        if (dr[i].darkens && dr[i].hash == hash) return true;
-    return false;
-}
-
-/* The glows as lights: each glow draw's light, added up (the colour it
-   added, how much, and where its middle is), then those near each other
-   taken as one (Cinder's flames, a fireball's parts), the strongest
-   FX_LIGHTS kept. */
-typedef struct { double w, x, y, r, g, b; } blob_t;
-
-static void make_lights(const hd_draw_t *dr, int n, fx_frame_t *f)
-{
-    blob_t b[MAX_DRAWS];
-    int nb = 0;
-    for (int i = 0; i < n; i++) {
-        const hd_draw_t *d = &dr[i];
-        if (!d->glow || in_hud(d)) continue;
-        blob_t s = { 0 };
-        for (int y = 0; y < d->rh; y++)
-            for (int x = 0; x < d->rw; x++) {
-                int j = y * d->rw + x;
-                uint16_t u = d->under[j], a = d->after[j];
-                if (u == a) continue;
-                int c[3];
-                for (int ch = 0; ch < 3; ch++) c[ch] = (a >> 5 * ch & 31) - (u >> 5 * ch & 31);
-                double l = ((c[0] > 0 ? c[0] : 0) + (c[1] > 0 ? c[1] : 0) + (c[2] > 0 ? c[2] : 0)) / 93.0;
-                if (l <= 0) continue;
-                s.w += l;
-                s.x += l * (d->rx + x + 0.5);
-                s.y += l * (d->ry + y + 0.5);
-                s.r += c[0] > 0 ? c[0] : 0; s.g += c[1] > 0 ? c[1] : 0; s.b += c[2] > 0 ? c[2] : 0;
-            }
-        if (s.w < 4) continue;              // a speck
-        s.x /= s.w; s.y /= s.w;
-        int k = 0;                          // near another: one light
-        while (k < nb && hypot(b[k].x - s.x, b[k].y - s.y) > 40) k++;
-        if (k == nb) { b[nb++] = s; continue; }
-        double w = b[k].w + s.w;
-        b[k].x = (b[k].x * b[k].w + s.x * s.w) / w;
-        b[k].y = (b[k].y * b[k].w + s.y * s.w) / w;
-        b[k].w = w;
-        b[k].r += s.r; b[k].g += s.g; b[k].b += s.b;
-    }
-    f->nlight = 0;
-    while (f->nlight < FX_LIGHTS) {
-        int best = -1;
-        for (int k = 0; k < nb; k++)
-            if (b[k].w > 0 && (best < 0 || b[k].w > b[best].w)) best = k;
-        if (best < 0) break;
-        blob_t *s = &b[best];
-        // its colour at full brightness, then how strong: a fireball's
-        // worth of light (a few hundred pixels at full) nearly all there is
-        double m = fmax(s->r, fmax(s->g, s->b)), strength = 1 - exp(-s->w / 300.0);
-        fx_light_t *l = &f->light[f->nlight++];
-        l->x = (float)s->x; l->y = (float)s->y;
-        l->radius = (float)fmin(150.0, 40.0 + 3.5 * sqrt(s->w));
-        l->r = (float)(s->r / m * strength); l->g = (float)(s->g / m * strength); l->b = (float)(s->b / m * strength);
-        s->w = 0;
-    }
-}
 
 void fx_prepare(uint32_t *picture, fx_frame_t *f)
 {
@@ -139,10 +72,6 @@ void fx_prepare(uint32_t *picture, fx_frame_t *f)
         if (top >= 0) { ground += top; nground++; }
     }
     f->ground = nground ? (float)(ground / nground) : 210.0f;
-    // shadow casters, by draw
-    static bool fighter[MAX_DRAWS];
-    for (int i = 0; i < n; i++)
-        fighter[i] = dr[i].plain && !dr[i].glow && !dr[i].translucent && casts_shadow(dr, n, dr[i].hash);
     f->any_glow = f->any_dark = false;
     for (int p = 0; p < 320 * 240; p++) {
         int i = last[p] - 1;
@@ -165,21 +94,11 @@ void fx_prepare(uint32_t *picture, fx_frame_t *f)
         // the stage: nothing solid drawn there, or the HD renderer took the
         // sprite out (it draws it again after the stage's effects)
         bool stage = !owner[p] || (owner[p] != OTHER && picture[p] != xrgb(fb[p]) && !shows);
-        f->mask[p][0] = stage ? 255 : 0;
-        f->mask[p][1] = owner[p] && owner[p] != OTHER && fighter[owner[p] - 1] ? 255 : 0;
-        f->mask[p][2] = 0;
-        f->mask[p][3] = 255;
+        f->stage[p] = stage ? 255 : 0;
     }
-    if (cfg.lighting) make_lights(dr, n, f);
-    else f->nlight = 0;
-    const char *dbg = getenv("KI2_FX_DEBUG");
-    if (dbg && *dbg == '2')
+    if (getenv("KI2_FX_DEBUG"))
         for (int i = 0; i < n; i++)
             if (dr[i].glow)
                 fprintf(stderr, "fx: glow %016llx at %d,%d %dx%d%s\n", (unsigned long long)dr[i].hash, dr[i].rx, dr[i].ry,
                         dr[i].rw, dr[i].rh, in_hud(&dr[i]) ? " (scoreboard)" : "");
-    if (dbg)
-        for (int i = 0; i < f->nlight; i++)
-            fprintf(stderr, "fx: light %d at %.0f,%.0f radius %.0f colour %.2f %.2f %.2f\n", i, f->light[i].x, f->light[i].y,
-                    f->light[i].radius, f->light[i].r, f->light[i].g, f->light[i].b);
 }

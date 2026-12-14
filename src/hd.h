@@ -89,7 +89,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
 // framebuffer in its rectangle before and after it (rw x rh pixels).
 typedef struct {
     uint64_t hash;              // of the sprite (0: a darkened rectangle)
-    bool glow, darkens, translucent, plain;
+    bool glow, darkens, translucent;
     float x0, y0, x1, y1;       // where it was put
     int rx, ry, rw, rh;
     const uint16_t *under, *after;

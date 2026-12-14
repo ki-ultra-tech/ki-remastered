@@ -266,7 +266,7 @@ static void gl_present(const uint32_t *game, const uint32_t *overlay, int filter
     hd_gl_layer_shadows(!(fx && cfg.soft_shadows));     // soft shadows: the effects draw them
     bool hd = hd_frame && hd_enabled() && hd_gl_init() && hd_gl_prepare(hd_pic);
     if (fx && !hd) memcpy(hd_pic, game, sizeof hd_pic);
-    // lighting and effects: they may take the game's shadows out of it
+    // glow and soft shadows: they may take the game's shadows out of it
     if (fx) fx = fx_gl_prepare(hd_pic);
     if (hd || fx) game = hd_pic;
     p_glViewport(v.x, h - v.y - v.h, v.w, v.h);         // the effects draw offscreen first
@@ -286,9 +286,9 @@ static void gl_present(const uint32_t *game, const uint32_t *overlay, int filter
     p_glDisable(GL_BLEND);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     if (hd) hd_gl_draw_layers();
-    if (fx) fx_gl_ground();         // shadows and light on the stage, under the sprites
+    if (fx) fx_gl_ground();         // soft shadows on the stage, under the sprites
     if (hd) hd_gl_draw_sprites();
-    if (fx) fx_gl_over();           // light on the fighters, and the glow
+    if (fx) fx_gl_over();           // the glow
     if (hd || fx) {
         p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
         p_glEnableVertexAttribArray(0);
