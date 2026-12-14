@@ -155,17 +155,30 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 // A movie's frame is decoded into a framebuffer once and shown for a few
 // frames, with other things drawn over it each time: it stays in the
 // buffer's list for as long as the buffer still mostly shows it. Two movies
-// can play at once (the VS screen).
-typedef struct { bool has; uint64_t hash; int x0, y0, w, rows; uint16_t px[320 * 240]; } still_t;
-static still_t stills[2][2];
+// can play at once (the VS screen), over a picture copied in whole first
+// (the intros' clouds). The last is a picture added over them (the Rare
+// logo): px holds the framebuffer where it was added, after.
+// seq: the order they were drawn in; where a later one covers an earlier
+// one, the earlier one's px has the later one's pixels.
+typedef struct { bool has, add; uint64_t hash, seq; int x0, y0, w, rows; uint16_t px[320 * 240]; } still_t;
+enum { STILLS = 4, ADDED = STILLS - 1 };
+static still_t stills[2][STILLS];
+static uint64_t still_seq;
 
 static void put_still(list_t *l, const still_t *m)
 {
-    if (l->nb == MAX_BACKDROPS) return;
-    hd_backdrop_t *b = &l->b[l->nb++];
-    memset(b, 0, sizeof *b);
-    b->hash = m->hash; b->width = m->w; b->rows = m->rows; b->layer = l->nb;
+    hd_backdrop_t *b = NULL;
+    for (int i = 0; i < l->nb && m->add; i++)      // one added picture at a time
+        if (l->b[i].kind == HD_ADD) b = &l->b[i];
+    if (!b) {
+        if (l->nb == MAX_BACKDROPS) return;
+        b = &l->b[l->nb++];
+        memset(b, 0, sizeof *b);
+        b->layer = l->nb;
+    }
+    b->hash = m->hash; b->width = m->w; b->rows = m->rows;
     b->x0 = m->x0; b->y0 = m->y0; b->x1 = m->x0 + m->w; b->y1 = m->y0 + m->rows;
+    if (m->add) { b->kind = HD_ADD; return; }
     for (int y = 0; y < m->rows; y++)
         for (int x = 0; x < m->w; x++) {
             int p = (m->y0 + y) * 320 + m->x0 + x;
@@ -186,6 +199,41 @@ static bool still_there(const still_t *m, int b)
     return same * 10 >= m->w * m->rows * 9;
 }
 
+// The buffer's stills that it still shows, into a list, earliest first.
+static void put_stills(list_t *l, int b)
+{
+    still_t *st = stills[b];
+    for (int i = 0; i < STILLS; i++)
+        if (st[i].has) st[i].has = still_there(&st[i], b);
+    for (uint64_t last = 0;;) {
+        still_t *m = NULL;
+        for (int i = 0; i < STILLS; i++)
+            if (st[i].has && st[i].seq > last && (!m || st[i].seq < m->seq)) m = &st[i];
+        if (!m) return;
+        put_still(l, m);
+        last = m->seq;
+    }
+}
+
+// A new still covers the others' pixels where they overlap; one it covers
+// whole is gone.
+static void cover_stills(int b, const still_t *by)
+{
+    for (int i = 0; i < STILLS; i++) {
+        still_t *m = &stills[b][i];
+        if (!m->has || m == by) continue;
+        if (!by->add && by->x0 <= m->x0 && by->y0 <= m->y0 && by->x0 + by->w >= m->x0 + m->w && by->y0 + by->rows >= m->y0 + m->rows) {
+            m->has = false;
+            continue;
+        }
+        for (int y = 0; y < by->rows; y++)
+            for (int x = 0; x < by->w; x++) {
+                int mx = by->x0 + x - m->x0, my = by->y0 + y - m->y0;
+                if (mx >= 0 && my >= 0 && mx < m->w && my < m->rows) m->px[my * m->w + mx] = by->px[y * by->w + x];
+            }
+    }
+}
+
 // The list of a framebuffer the game is drawing into: a new one if what it
 // had was shown.
 static list_t *begin(int b)
@@ -195,11 +243,7 @@ static list_t *begin(int b)
         l->n = 0; l->used = 0; l->nb = 0;
         l->presented = l->full = false;
         memset(l->bd_layer, 0, 320 * 240);
-        for (int i = 0; i < 2; i++) {
-            still_t *m = &stills[b][i];
-            if (m->has) m->has = still_there(m, b);
-            if (m->has) put_still(l, m);
-        }
+        put_stills(l, b);
     }
     return l;
 }
@@ -320,17 +364,37 @@ static void on_bgframe(const bgframe_draw_t *s)
 {
     for (int k = 0; k < s->npics; k++) want_art(&s->pic[k]);
     list_t *l = begin(s->buffer);
+    if (s->add) {                       // over what is there: the movie's frame has it now
+        const bg_picture_t *pic = &s->pic[0];
+        still_t *a = &stills[s->buffer][ADDED];
+        a->has = a->add = true; a->hash = pic->hash; a->w = pic->width; a->rows = pic->rows;
+        a->x0 = s->x0; a->y0 = s->y0; a->seq = ++still_seq;
+        for (int y = 0; y < a->rows; y++)
+            for (int x = 0; x < a->w; x++) {
+                int p = (a->y0 + y) * 320 + a->x0 + x;
+                a->px[y * a->w + x] = s->pixels[p];
+                if (l->bd_layer[p]) l->bd[p] = s->pixels[p];
+            }
+        cover_stills(s->buffer, a);
+        put_still(l, a);
+        return;
+    }
     if (s->still) {
         const bg_picture_t *pic = &s->pic[0];
         still_t *st = stills[s->buffer], *m = NULL;
-        for (int i = 0; i < 2 && !m; i++)   // the one in the same place, else a free one
+        for (int i = 0; i < ADDED && !m; i++)   // the one in the same place, else a free one
             if (st[i].has && st[i].x0 == s->x0 && st[i].y0 == s->y0 && st[i].w == pic->width && st[i].rows == pic->rows) m = &st[i];
-        for (int i = 0; i < 2 && !m; i++)
+        for (int i = 0; i < ADDED && !m; i++)
             if (!st[i].has) m = &st[i];
-        if (!m) m = &st[0];
-        m->has = true; m->hash = pic->hash; m->w = pic->width; m->rows = pic->rows;
-        m->x0 = s->x0; m->y0 = s->y0;
+        if (!m) {                           // else the oldest
+            m = &st[0];
+            for (int i = 1; i < ADDED; i++)
+                if (st[i].seq < m->seq) m = &st[i];
+        }
+        m->has = true; m->add = false; m->hash = pic->hash; m->w = pic->width; m->rows = pic->rows;
+        m->x0 = s->x0; m->y0 = s->y0; m->seq = ++still_seq;
         memcpy(m->px, pic->pixels, (size_t)pic->width * pic->rows * 2);
+        cover_stills(s->buffer, m);
         put_still(l, m);
         return;
     }
@@ -445,8 +509,7 @@ void hd_vblank(int b)
         if (shown_buffer != b) {                    // and it isn't what was shown: unknown,
             shown.n = shown.nb = 0;                 // but for a movie's frame still there
             memset(shown.bd_layer, 0, 320 * 240);
-            for (int i = 0; i < 2; i++)
-                if (stills[b][i].has && still_there(&stills[b][i], b)) put_still(&shown, &stills[b][i]);
+            put_stills(&shown, b);
             shown_buffer = b;
         }
         return;

@@ -92,8 +92,10 @@ typedef struct {
     const int16_t *src;         // 320x240 x 2: where in it: x in half pixels (odd: the
                                 // mean of two pixels side by side), y
     // A movie's frame: one picture, put at x0, y0 and shown for a few frames
-    // with other things drawn over it
-    bool still;
+    // with other things drawn over it; or (add) a picture added to what is
+    // there, brightening it, colour by colour up to white (pixels: the
+    // framebuffer after)
+    bool still, add;
     int x0, y0;
 } bgframe_draw_t;
 

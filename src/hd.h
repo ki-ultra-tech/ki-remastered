@@ -35,7 +35,9 @@ typedef struct {
 // a shaded one, drawn there and then with straight edges where the mask
 // holds any layer.
 #define HD_MAX_LAYERS 255
-enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE };
+// Or a picture added to what is under it (HD_ADD), over the other layers,
+// where any of them shows.
+enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE, HD_ADD };
 typedef struct {
     uint64_t hash;              // the art (0 for HD_FLAT)
     int width, rows;

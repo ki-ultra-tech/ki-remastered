@@ -586,7 +586,7 @@ static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
     }
     if (vf_buffer < 0) return;      // returned: the frame is there
     static uint16_t px[320 * 240];
-    bgframe_draw_t d = { px, vf_buffer, 0, { { 0 } }, vf_pic_of, vf_src, false, 0, 0 };
+    bgframe_draw_t d = { px, vf_buffer, 0, { { 0 } }, vf_pic_of, vf_src, false, false, 0, 0 };
     vf_buffer = -1;
     if (!hook_peek(d.buffer ? 0x80058000u : 0x80030000u, px, sizeof px)) return;
     memset(vf_pic_of, 0, sizeof vf_pic_of);
@@ -642,8 +642,69 @@ static void on_movie(uint32_t pc, bool link, const cpu_t *c, void *user)
             src[2 * p] = (int16_t)(2 * x);
             src[2 * p + 1] = (int16_t)y;
         }
-    bgframe_draw_t d = { px, base == 0x58000, 1, { { 0 } }, pic_of, src, true, x0, y0 };
+    bgframe_draw_t d = { px, base == 0x58000, 1, { { 0 } }, pic_of, src, true, false, x0, y0 };
     d.pic[0] = (bg_picture_t){ sprite_hash(pic, (size_t)w * rows * 2), pic, w, rows, false };
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
+/* A 15-bit picture added to the framebuffer (profile addpic), each colour
+   up to its brightest: the Rare logo over the movies. Reached by a jump with
+   v1 = the picture, a2 x a3 its size, t0, t1 where; the framebuffer's
+   address is at addpic_fb. Passed on with the framebuffer as it will be
+   once added, worked out as the routine does it. */
+static uint16_t add555(uint16_t a, uint16_t b)
+{
+    uint32_t s = (uint32_t)a + b, carry = (a ^ b ^ s) & 0x8420;
+    return (uint16_t)((s - carry) | (carry - (carry >> 5)));
+}
+
+static void on_addpic(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb;
+    if (!hook_peek(game.addpic + 16, &op, 4) || op != game.addpic_op) return;
+    int w = (int)c->r[6], h = (int)c->r[7], x0 = (int)c->r[8], y0 = (int)c->r[9];
+    if (w <= 0 || h <= 0 || x0 < 0 || y0 < 0 || x0 + w > 320 || y0 + h > 240 || !hook_peek(game.addpic_fb, &fb, 4)) return;
+    fb &= 0x1fffffff;
+    if (fb != 0x30000 && fb != 0x58000) return;
+    static uint16_t px[320 * 240], pic[320 * 240];
+    if (!hook_peek(0x80000000u | fb, px, sizeof px) || !hook_peek((uint32_t)c->r[3], pic, (size_t)w * h * 2)) return;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (pic[y * w + x]) px[(y0 + y) * 320 + x0 + x] = add555(px[(y0 + y) * 320 + x0 + x], pic[y * w + x]);
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, NULL, NULL, true, true, x0, y0 };
+    d.pic[0] = (bg_picture_t){ sprite_hash(pic, (size_t)w * h * 2), pic, w, h, false };
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
+/* A whole picture copied into the framebuffer (profile piccopy) from
+   piccopy_src, before a movie's frame is drawn over it: the intros' clouds.
+   It copies when the int16s at piccopy_vars[0] and [1] differ and the byte
+   at [2] is 0 (else it clears the framebuffer, or does nothing). Passed on
+   as a movie's frame. The framebuffer is at addpic_fb, as for addpic. */
+static void on_piccopy(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)c; (void)user;
+    uint32_t op, fb;
+    int16_t a, b;
+    uint8_t clear;
+    if (!hook_peek(game.piccopy + 16, &op, 4) || op != game.piccopy_op) return;
+    if (!hook_peek(game.piccopy_vars[0], &a, 2) || !hook_peek(game.piccopy_vars[1], &b, 2) ||
+        !hook_peek(game.piccopy_vars[2], &clear, 1) || a == b || clear) return;
+    if (!hook_peek(game.addpic_fb, &fb, 4)) return;
+    fb &= 0x1fffffff;
+    if (fb != 0x30000 && fb != 0x58000) return;
+    static uint16_t px[320 * 240];
+    static uint8_t pic_of[320 * 240];
+    static int16_t src[320 * 240 * 2];
+    if (!hook_peek(game.piccopy_src, px, sizeof px)) return;
+    for (int p = 0; p < 320 * 240; p++) {
+        pic_of[p] = 1;
+        src[2 * p] = (int16_t)(2 * (p % 320));
+        src[2 * p + 1] = (int16_t)(p / 320);
+    }
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    d.pic[0] = (bg_picture_t){ sprite_hash(px, sizeof px), px, 320, 240, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
 
@@ -656,6 +717,8 @@ bool bgframes_watch(bgframe_watch_fn fn)
         if (game.bgvideo) vf_hooked = hook_add(game.bgvideo, on_bgvideo, NULL) && hook_add(game.bgvideo_ret, on_bgvideo, NULL);
         if (game.movie[0]) vf_hooked = vf_hooked && hook_add(game.movie[0], on_movie, NULL) &&
                                    hook_add(game.movie[1], on_movie, NULL) && hook_add(game.movie_done, on_movie, NULL);
+        if (game.addpic) vf_hooked = vf_hooked && hook_add(game.addpic, on_addpic, NULL);
+        if (game.piccopy) vf_hooked = vf_hooked && hook_add(game.piccopy, on_piccopy, NULL);
     }
     return vf_hooked;
 }

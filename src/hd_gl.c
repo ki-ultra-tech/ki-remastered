@@ -37,7 +37,7 @@ static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
 
-static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_copy;
+static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_add, prog_copy;
 static GLuint tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows, tex_ramp, tex_dark;
 static bool aniso;
 static uint8_t cover[320 * 240], bd_mask[320 * 240], bd_dark[320 * 240];
@@ -274,6 +274,18 @@ static const char *fs_bd =
     "    gl_FragColor = vec4(shadowed(texture2D(art, from / size).rgb), 1.0);\n"
     "}\n";
 
+// A picture added to what is under it (blended by adding), where an HD layer
+// shows: elsewhere the picture has it already.
+static const char *fs_add =
+    "#version 120\n"
+    "uniform sampler2D art, mask;\n"
+    "uniform vec4 rect;\n"
+    "varying vec2 tc, pic;\n"
+    "void main() {\n"
+    "    if (texture2D(mask, (floor(pic) + 0.5) / vec2(320.0, 240.0)).r == 0.0) discard;\n"
+    "    gl_FragColor = vec4(texture2D(art, (pic - rect.xy) / rect.zw).rgb, 1.0);\n"
+    "}\n";
+
 // A piece of the floor, in two passes: first in the pixels it drew, where
 // the mask still holds its layer; then with its own straight edges (the
 // rows texture holds where they cross the middle of each row: between rows,
@@ -388,7 +400,7 @@ bool hd_gl_init(void)
     if (ready_gl) return true;
     if (!hd_enabled()) return false;
     if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_floor = program(vs_hd, fs_floor)) ||
-        !(prog_flat = program(vs_hd, fs_flat)) || !(prog_shade = program(vs_hd, fs_shade)) ||
+        !(prog_flat = program(vs_hd, fs_flat)) || !(prog_shade = program(vs_hd, fs_shade)) || !(prog_add = program(vs_hd, fs_add)) ||
         !(prog_copy = program(vs_copy, fs_copy))) return false;
     p_glUseProgram(prog_shade);
     p_glUniform1i(p_glGetUniformLocation(prog_shade, "ramp"), 0);
@@ -408,6 +420,9 @@ bool hd_gl_init(void)
     p_glUniform1i(p_glGetUniformLocation(prog_floor, "mask"), 2);
     const char *ext = (const char *)p_glGetString(GL_EXTENSIONS);
     aniso = ext && strstr(ext, "GL_EXT_texture_filter_anisotropic");
+    p_glUseProgram(prog_add);
+    p_glUniform1i(p_glGetUniformLocation(prog_add, "art"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_add, "mask"), 2);
     p_glUseProgram(prog_bd);
     p_glUniform1i(p_glGetUniformLocation(prog_bd, "art"), 0);
     p_glUniform1i(p_glGetUniformLocation(prog_bd, "mask"), 2);
@@ -512,7 +527,7 @@ bool hd_gl_prepare(uint32_t *picture)
         bd_ready[i] = bds[i].kind == HD_FLAT || bds[i].kind == HD_SHADE ||
                       ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR);
         nready += bd_ready[i];
-        floors |= bd_ready[i] && bds[i].kind != HD_PICTURE;
+        floors |= bd_ready[i] && bds[i].kind != HD_PICTURE && bds[i].kind != HD_ADD;
     }
     if (stats && frame % 120 == 0)
         fprintf(stderr, "hd: frame %llu, %d sprites and %d backdrops drawn in HD, %zu MB of art on the GPU\n",
@@ -601,6 +616,20 @@ static void draw_layer(int i, bool edges)
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+static void draw_added(const hd_backdrop_t *b)
+{
+    p_glUseProgram(prog_add);
+    p_glEnable(GL_BLEND);
+    p_glBlendFunc(GL_ONE, GL_ONE);
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
+    p_glUniform4f(p_glGetUniformLocation(prog_add, "rect"), (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->width, (GLfloat)b->rows);
+    const GLfloat pos[8] = { (GLfloat)b->x0, (GLfloat)b->y1, (GLfloat)b->x1, (GLfloat)b->y1, (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->x1, (GLfloat)b->y0 };
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
+    p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 static void draw_backdrops(void)
 {
     p_glActiveTexture(GL_TEXTURE3);
@@ -612,9 +641,12 @@ static void draw_backdrops(void)
     p_glDisableVertexAttribArray(1);
     p_glVertexAttrib4f(1, 0, 0, 0, 1);
     for (int i = 0; i < nbd; i++)
-        if (bd_ready[i]) draw_layer(i, false);
+        if (bd_ready[i] && bds[i].kind != HD_ADD) draw_layer(i, false);
     for (int i = 0; i < nbd; i++)                   // the floor's straight edges
-        if (bd_ready[i] && bds[i].kind != HD_PICTURE) draw_layer(i, true);
+        if (bd_ready[i] && bds[i].kind != HD_PICTURE && bds[i].kind != HD_ADD) draw_layer(i, true);
+    for (int i = 0; i < nbd; i++)                   // pictures added over them
+        if (bd_ready[i] && bds[i].kind == HD_ADD) draw_added(&bds[i]);
+    p_glDisable(GL_BLEND);
     p_glActiveTexture(GL_TEXTURE0);
 }
 

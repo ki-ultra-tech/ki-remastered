@@ -47,6 +47,9 @@ const game_t game_ki1 = {
     .bgvideo_vars = { 0x885b1000 }, .bgvideo_format = BGVIDEO_BLOCKS,
     .movie = { 0x88031250, 0x880313fc }, .movie_op = { 0x1840002a, 0x1840002c },
     .movie_done = 0x880321a4, .movie_back = { 0x88031304, 0x880314b8 },
+    .addpic = 0x88023b84, .addpic_op = 0x00481021, .addpic_fb = 0x88040dc8,
+    .piccopy = 0x88029410, .piccopy_op = 0x114b001a, .piccopy_src = 0x883d0000,
+    .piccopy_vars = { 0x8808f56e, 0x8808f570, 0x8808f5d0 },
     .shade = 0x8801c740, .shade_rev = 0x8801c820, .shade_op = 0x0014ad03,
 
     // found by changing the difficulty in the game's operator menu (both versions)

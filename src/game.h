@@ -94,6 +94,14 @@ typedef struct {
     // in 16x16 blocks, two movies at once; the instruction 16 bytes in, the
     // routine that ends a frame and where each calls it from.
     uint32_t movie[2], movie_op[2], movie_done, movie_back[2];
+    // The routine that adds a 15-bit picture to the framebuffer, brightening
+    // it (the Rare logo over the movies; sprites.c): its address, the
+    // instruction 16 bytes in, and where the framebuffer's address is.
+    uint32_t addpic, addpic_op, addpic_fb;
+    // The routine that copies a whole picture into the framebuffer (the
+    // intros' clouds; sprites.c): its address, the instruction 16 bytes in,
+    // the picture, and its variables (sprites.c says which).
+    uint32_t piccopy, piccopy_op, piccopy_src, piccopy_vars[3];
     // The routines that draw the floor a polygon at a time (sprites.c):
     // filled with a texture tiled over the ground in perspective (floor;
     // floor_op is the instruction 16 bytes in) or with a colour
