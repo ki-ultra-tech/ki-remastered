@@ -13,6 +13,7 @@
 #pragma once
 #include "cpu.h"
 #include "mem.h"
+#include "hooks.h"
 #include <string.h>
 
 extern const rec_module_t *rec_mod;          // NULL: interpreter only

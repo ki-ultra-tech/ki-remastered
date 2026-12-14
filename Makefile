@@ -5,7 +5,7 @@ LDLIBS  += $(shell pkg-config --libs sdl2) -lm -ldl
 
 SRC = src/main.c src/cpu.c src/disasm.c src/mem.c src/ide.c src/dcs.c src/adsp.c src/adsprec.c src/rec.c \
       src/frontend.c src/config.c src/osd.c src/png.c src/state.c src/video.c src/shaders.c src/icon.c src/adjust.c src/recomp.c src/rec_build.c src/training.c src/net.c src/netplay.c \
-      src/game.c src/game_ki1.c src/game_ki2.c src/picker.c src/controller_labels.c src/launch.c
+      src/game.c src/game_ki1.c src/game_ki2.c src/picker.c src/controller_labels.c src/launch.c src/hooks.c
 OBJ = $(SRC:src/%.c=build/%.o) build/rec_headers.o build/libchdr.o build/version.o
 
 # The program's version: the tag being released on GitHub Actions, else
@@ -79,8 +79,12 @@ build:
 	mkdir -p build
 
 # Synthetic state-file tests do not need SDL or game files.
-.PHONY: test test-state-files test-controller-labels
-test: test-state-files test-controller-labels
+.PHONY: test test-state-files test-controller-labels test-recomp
+test: test-state-files test-controller-labels test-recomp
+
+# The translator and hooks on hand-assembled code (tests/test_recomp.c)
+test-recomp:
+	sh tests/test_recomp.sh build/test-recomp
 
 test-state-files: build/test_state_files
 	./build/test_state_files build/test-state-files.tmp

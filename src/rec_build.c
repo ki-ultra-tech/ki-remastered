@@ -31,7 +31,7 @@
 extern char **environ;
 #endif
 
-#define RECOMP_VERSION 4           // bump when recomp.c's or adsprec.c's output changes
+#define RECOMP_VERSION 5           // bump when recomp.c's or adsprec.c's output changes
 #define SNAPSHOT_FRAMES game.snapshot_frames   // the game has loaded all of its code by then
 
 // rec_abi.h, rec_gen.h and adsp_core.h, embedded at build time (build/rec_headers.c)
@@ -353,7 +353,10 @@ static bool build_with(const char *cc, bool zig, const char *src, const char *mo
     if (zig) { cmd_add(&link, "-target"); cmd_add(&link, "x86_64-windows-gnu"); }
 #endif
     cmd_add(&link, "-shared");
-#ifndef _WIN32
+#if defined(__APPLE__)
+    // Apple's linker refuses a dylib without libSystem; Zig's links it anyway
+    if (zig) cmd_add(&link, "-nostdlib");
+#elif !defined(_WIN32)
     cmd_add(&link, "-nostdlib");                 // the module needs nothing from the C library
 #endif
     cmd_add(&link, "-o");

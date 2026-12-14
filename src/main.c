@@ -869,6 +869,7 @@ int main(int argc, char **argv)
     hw.instant_disk = getenv("KI2_DISK") ? !strcmp(getenv("KI2_DISK"), "instant") : cfg.disk_speed == 1;
     cpu_reset();
     rec_init();
+    hook_debug_init();
     if (getenv("KI2_LOAD_MODULE")) {        // testing: a module built by hand
         char err[512];
         if (!rec_build_load_file(getenv("KI2_LOAD_MODULE"), err, sizeof err)) fprintf(stderr, "%s\n", err);

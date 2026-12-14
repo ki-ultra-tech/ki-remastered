@@ -51,6 +51,7 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
 | The sound translator (ADSP-2105 to C), used at run time | `adsprec.c/h`; images to translate: `sound_code` in the profile |
 | Translated code: dispatcher, maps | `rec.c/h` |
 | The translator (MIPS to C), used at run time | `recomp.c/h` (`tools/recomp.py` is the original) |
+| Read-only hooks on jumps into chosen game addresses (for an HD renderer's display list), call counting | `hooks.c/h` |
 | Contract between program and translated code | `rec_abi.h`, `rec_gen.h` |
 | First-run build and cache | `rec_build.c/h`; `rec_none.c` = no linked-in code |
 | Save states, rewind, run-ahead | `state.c/h` |
@@ -149,6 +150,11 @@ vanish on single frames as they walked in (issue #5).
 - Compiler order at first launch: bundled Zig → system cc/gcc/clang → TinyCC
   (about half the speed) → interpreter. All four must give the regression
   hash.
+- Hooks (`hooks.h`) report arrivals by jump (J/JAL/JR/JALR) after the
+  delay slot: the interpreter at its loop top, translated code at its jump
+  sites (`HOOK()` in `rec_gen.h`), so both report the same arrivals in the
+  same order. Hooks only read emulated state; `tests/test_recomp.c` checks
+  that enabling them changes nothing.
 - `adsp_core.h` is compiled into the module too (embedded like the other
   two): same rules. The sound DSP's translated code must stay bit-identical
   to the interpreter, so it may stop at any instruction: every instruction
@@ -194,6 +200,19 @@ Build and run (needs gcc, SDL2, python3; game files in `run/`):
     make                 # ultracombo, both games; game code is built at first launch per game
     make recomp          # developer build with the game code linked in (never share it)
     ./ultracombo
+
+Translator test, no game files needed (`make test` runs it too):
+
+    make test-recomp     # tests/test_recomp.sh
+
+It assembles a MIPS program (ALU, mult/div, loops, calls, branch-likely,
+delay-slot labels, jump tables, unaligned loads/stores, self-modifying code,
+exceptions), runs it on the interpreter, translates it, and compares
+registers, RAM, cycles per part and hook reports: linked in and as modules
+from gcc, clang and tcc. Two differences are known and printed rather than
+failed: translated MFC0 Count reads one cycle later than the interpreter,
+and an exception part way through a straight run of translated code has
+already counted the rest of the run. Changing either changes emulation.
 
 Regression test: a fixed 4400-frame boot, coin-up and two-player fight,
 printing a state hash:
@@ -261,6 +280,9 @@ game-derived), `KI2_CONSOLE` (Windows: log to the console instead of
 `KI2_TRAINING=N` applies training mode headless from frame N,
 `KI2_POKE=F:OFFSET:VALUE,...` writes a byte of ram2 (hex) before frame F, `KI2_SWITCH_TEST=N:V`
 switches to game version V after N frames (must equal a fresh start).
+`KI2_HOOK_LOG=ADDR,...` prints every arrival at those addresses (frame, a0-a3, ra, sp),
+`KI2_CALLS=FILE` writes every call target with its count, most called first, at exit
+(both for finding the games' draw routines).
 `KI2_VIRTUAL_PADS="Name,Name,?Name"` attaches SDL virtual gamepads at startup, in that order
 (`?`: a plain joystick with no gamepad layout), to test controller assignment without devices.
 

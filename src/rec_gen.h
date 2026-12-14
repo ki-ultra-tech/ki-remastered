@@ -36,6 +36,8 @@ static void rec_bind_(const rec_host_t *h)
 #define rec_load (*rec_host_->load)
 #define rec_store (*rec_host_->store)
 #define rec_op (*rec_host_->op)
+#define rec_hooks_on (*rec_host_->hooks_on)
+#define rec_hook (*rec_host_->hook)
 
 #else
 #include "rec.h"
@@ -71,6 +73,8 @@ static void rec_mul64(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo)
 #define R cpu.r
 #define SX32(x) ((uint64_t)(int64_t)(int32_t)(x))
 #define EXIT(t) do { cpu.pc = (t); cpu.npc = (t) + 4; return; } while (0)
+// at a jump, after its delay slot: report the arrival to the hooks (hooks.h)
+#define HOOK(t, link) do { if (rec_hooks_on) rec_hook((t), (link)); } while (0)
 // at a backward branch: give the dispatcher a chance to take interrupts / end the slice
 #define STOP() (cpu.cycles >= rec_deadline || irq_dirty)
 
