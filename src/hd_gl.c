@@ -204,7 +204,7 @@ static const char *vs_hd =
 static const char *fs_hd =
     "#version 120\n"
     "uniform sampler2D art, idx, cover, pal;\n"
-    "uniform float order, row;\n"
+    "uniform float order, row, opacity;\n"
     "uniform vec4 clip;\n"
     "varying vec2 tc, pic;\n"
     "void main() {\n"
@@ -213,7 +213,7 @@ static const char *fs_hd =
     "    vec4 c = texture2D(art, tc);\n"
     "    float i = texture2D(idx, tc).r * 255.0;\n"
     "    if (i < 127.5) c.rgb += texture2D(pal, vec2((floor(i + 0.5) + 0.5) / 128.0, row)).rgb * 2.0 - 1.0;\n"
-    "    gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a);\n"
+    "    gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a * opacity);\n"
     "}\n";
 
 // A backdrop, or a picture a stage video is made of, where the picture still
@@ -608,7 +608,7 @@ void hd_gl_draw(void)
     p_glEnable(GL_BLEND);
     p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     GLint u_order = p_glGetUniformLocation(prog, "order"), u_row = p_glGetUniformLocation(prog, "row");
-    GLint u_clip = p_glGetUniformLocation(prog, "clip");
+    GLint u_clip = p_glGetUniformLocation(prog, "clip"), u_opacity = p_glGetUniformLocation(prog, "opacity");
     p_glEnableVertexAttribArray(0);
     p_glEnableVertexAttribArray(1);
     for (int k = 0; k < nitems; k++) {
@@ -619,6 +619,7 @@ void hd_gl_draw(void)
         p_glActiveTexture(GL_TEXTURE1);
         p_glBindTexture(GL_TEXTURE_2D, a->idx);
         p_glUniform1f(u_order, (GLfloat)it->order);
+        p_glUniform1f(u_opacity, it->translucent ? 0.5f : 1.0f);
         p_glUniform1f(u_row, (k + 0.5f) / 256.0f);
         p_glUniform4f(u_clip, (GLfloat)it->clip_x0, (GLfloat)it->clip_y0, (GLfloat)it->clip_x1, (GLfloat)it->clip_y1);
         const GLfloat pos[8] = { it->x0, it->y1, it->x1, it->y1, it->x0, it->y0, it->x1, it->y0 };

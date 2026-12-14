@@ -22,7 +22,7 @@
 typedef struct {
     uint64_t hash;
     float x0, y0, x1, y1;       // where, in picture pixels (320x240)
-    bool mirrored;
+    bool mirrored, translucent;     // translucent: half over what is under it
     int clip_x0, clip_y0, clip_x1, clip_y1;
     int order;                  // 1, 2, ...: hidden where the cover map is higher
     uint16_t palette[128];      // the game's palette for it (BGR555)

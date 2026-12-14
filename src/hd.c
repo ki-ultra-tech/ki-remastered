@@ -23,7 +23,7 @@ typedef struct {
     uint64_t hash;
     uint16_t palette[128];
     float x0, y0, x1, y1;
-    bool mirrored, plain;
+    bool mirrored, plain, translucent;
     int clip_x0, clip_y0, clip_x1, clip_y1;
     int rx, ry, rw, rh;             // the snapshot rectangle
     uint32_t under, after;          // where its pixels are in the pool; after: NONE until taken
@@ -170,7 +170,10 @@ static void on_draw(const sprite_draw_t *s)
     d->hash = s->hash;
     memcpy(d->palette, s->palette, sizeof d->palette);
     d->mirrored = s->mirrored;
-    d->plain = (s->mode & 0xff0) == 0 && !s->upside_down;
+    // plain sprites, and see-through ones (mode 0x90: half the sprite's
+    // colour and half what is under it), drawn the same way
+    d->translucent = (s->mode & 0xff0) == 0x90;
+    d->plain = ((s->mode & 0xff0) == 0 || d->translucent) && !s->upside_down;
     d->darkens = (s->mode & 0xff0) >= 0x30 && (s->mode & 0xff0) <= 0x50;
     // where the blitter puts it: the origin less the scaled origin offset;
     // rows are drawn upwards from the bottom one
@@ -518,6 +521,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         it->hash = d->hash;
         it->x0 = d->x0; it->y0 = d->y0; it->x1 = d->x1; it->y1 = d->y1;
         it->mirrored = d->mirrored;
+        it->translucent = d->translucent;
         it->clip_x0 = d->clip_x0; it->clip_y0 = d->clip_y0; it->clip_x1 = d->clip_x1; it->clip_y1 = d->clip_y1;
         it->order = i + 1;
         memcpy(it->palette, d->palette, sizeof it->palette);
