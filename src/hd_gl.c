@@ -462,8 +462,10 @@ bool hd_gl_init(void)
     wait_load = getenv("KI2_HD_WAIT") != NULL;
     stats = getenv("KI2_HD_STATS") != NULL;
     budget = (size_t)(getenv("KI2_HD_BUDGET_MB") ? atoi(getenv("KI2_HD_BUDGET_MB")) : 1024) << 20;
-    SDL_Thread *t = SDL_CreateThread(worker, "hd art", NULL);
-    if (t) SDL_DetachThread(t);
+    for (int i = 0; i < 4; i++) {   // several: a movie's frames are big and come quickly
+        SDL_Thread *t = SDL_CreateThread(worker, "hd art", NULL);
+        if (t) SDL_DetachThread(t);
+    }
     ready_gl = true;
     return true;
 }
@@ -528,6 +530,12 @@ bool hd_gl_prepare(uint32_t *picture)
                       ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR);
         nready += bd_ready[i];
         floors |= bd_ready[i] && bds[i].kind != HD_PICTURE && bds[i].kind != HD_ADD;
+    }
+    if (!wait_load) {               // the next frames of a movie, ahead (after this
+                                    // frame's, which come first)
+        uint64_t next[48];
+        int nw[48], nh[48], n = hd_upcoming(next, nw, nh, 48);
+        for (int i = 0; i < n; i++) ready_art(next[i], NULL, nw[i], nh[i], false);
     }
     if (stats && frame % 120 == 0)
         fprintf(stderr, "hd: frame %llu, %d sprites and %d backdrops drawn in HD, %zu MB of art on the GPU\n",

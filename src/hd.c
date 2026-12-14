@@ -199,6 +199,85 @@ static bool still_there(const still_t *m, int b)
     return same * 10 >= m->w * m->rows * 9;
 }
 
+/* A movie's frames follow each other the same way every time it plays, and
+   each is shown for only a few frames: too soon for its art to load once
+   it's seen. Which frame follows which, in the same place, is kept in
+   PACK/movies.txt (learnt as they play), so the art of the next ones can
+   be loaded ahead. */
+#define CHAIN 65536
+static struct { uint64_t hash, next; } chain[CHAIN];
+static FILE *chain_file;
+
+static uint64_t *chain_at(uint64_t hash, bool add)
+{
+    uint32_t i = (uint32_t)(hash >> 40) & (CHAIN - 1);
+    for (int n = 0; n < CHAIN && chain[i].hash && chain[i].hash != hash; n++) i = (i + 1) & (CHAIN - 1);
+    if (chain[i].hash != hash && (chain[i].hash || !add)) return NULL;     // not there, or full
+    chain[i].hash = hash;
+    return &chain[i].next;
+}
+
+static void chain_load(void)
+{
+    char path[1200];
+    snprintf(path, sizeof path, "%s/movies.txt", pack);
+    FILE *f = fopen(path, "r");
+    unsigned long long a, b;
+    while (f && fscanf(f, "%llx %llx", &a, &b) == 2) {
+        uint64_t *n = chain_at(a, true);
+        if (n) *n = b;
+    }
+    if (f) fclose(f);
+}
+
+static void chain_learn(uint64_t from, uint64_t to)
+{
+    uint64_t *n = from && from != to ? chain_at(from, true) : NULL;
+    if (!n || *n == to) return;
+    *n = to;
+    if (!chain_file) {
+        char path[1200];
+        snprintf(path, sizeof path, "%s/movies.txt", pack);
+        if (!(chain_file = fopen(path, "a"))) return;
+    }
+    fprintf(chain_file, "%016llx %016llx\n", (unsigned long long)from, (unsigned long long)to);
+    fflush(chain_file);
+}
+
+// The frame drawn last in each place (whichever buffer it went to): the
+// one before this one in its movie.
+static void chain_next(int x0, int y0, int w, int h, uint64_t hash)
+{
+    static struct { int x0, y0, w, h; uint64_t hash; } last[8];
+    static int nlast;
+    int i = 0;
+    while (i < nlast && (last[i].x0 != x0 || last[i].y0 != y0 || last[i].w != w || last[i].h != h)) i++;
+    if (i == nlast) {
+        if (nlast < 8) nlast++;
+        else i = 0;
+        last[i].x0 = x0; last[i].y0 = y0; last[i].w = w; last[i].h = h; last[i].hash = 0;
+    }
+    chain_learn(last[i].hash, hash);
+    last[i].hash = hash;
+}
+
+int hd_upcoming(uint64_t *hash, int *w, int *h, int max)
+{
+    int n = 0;
+    for (int b = 0; b < 2; b++)
+        for (int i = 0; i < ADDED; i++) {
+            const still_t *m = &stills[b][i];
+            if (!m->has) continue;
+            uint64_t at = m->hash, *next;
+            for (int k = 0; k < 12 && n < max && (next = chain_at(at, false)) && *next; k++) {
+                at = *next;
+                hash[n] = at; w[n] = m->w; h[n] = m->rows;
+                n++;
+            }
+        }
+    return n;
+}
+
 // The buffer's stills that it still shows, into a list, earliest first.
 static void put_stills(list_t *l, int b)
 {
@@ -391,6 +470,7 @@ static void on_bgframe(const bgframe_draw_t *s)
             for (int i = 1; i < ADDED; i++)
                 if (st[i].seq < m->seq) m = &st[i];
         }
+        chain_next(s->x0, s->y0, pic->width, pic->rows, pic->hash);
         m->has = true; m->add = false; m->hash = pic->hash; m->w = pic->width; m->rows = pic->rows;
         m->x0 = s->x0; m->y0 = s->y0; m->seq = ++still_seq;
         memcpy(m->px, pic->pixels, (size_t)pic->width * pic->rows * 2);
@@ -545,6 +625,7 @@ bool hd_init(const char *pack_dir)
         all[i]->rows = calloc(MAX_BACKDROPS, sizeof *all[i]->rows);
         all[i]->ramp = calloc(MAX_BACKDROPS, sizeof *all[i]->ramp);
     }
+    chain_load();
     indices = calloc(INDEX_SLOTS, sizeof *indices);
     on = sprites_watch(on_draw);
     if (on) backdrops_watch(on_backdrop);

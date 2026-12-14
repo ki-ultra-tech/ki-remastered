@@ -76,6 +76,10 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h),
                uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd);
 
+// The movies' frames likely to be shown next (their art: w x h), to load
+// ahead. Returns how many.
+int hd_upcoming(uint64_t *hash, int *w, int *h, int max);
+
 // The OpenGL side (hd_gl.c), used by video.c once its context exists.
 // Art is loaded on a worker thread; a sprite is drawn the old way until its
 // art is in. KI2_HD_WAIT=1 loads it at once instead (tests and screenshots).
