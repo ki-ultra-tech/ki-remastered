@@ -41,9 +41,11 @@ repository is public.
   play, never in a product's name.
 - No logos, characters or artwork from the games. The project's own artwork
   is original.
-- Commit as `thefixinhixon <132857351+thefixinhixon@users.noreply.github.com>`
-  (set `user.name` and `user.email` in your clone's git config). Never
-  commit a personal email address.
+- The project's coding agents and the maintainer's own work commit as
+  `thefixinhixon <132857351+thefixinhixon@users.noreply.github.com>` (set
+  `user.name` and `user.email` in the clone's git config). Outside
+  contributors commit under their own GitHub identity.
+- Never commit a personal email address. GitHub's noreply address works.
 
 ## Emulation stays exact
 
