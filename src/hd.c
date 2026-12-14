@@ -27,6 +27,7 @@ typedef struct {
     int clip_x0, clip_y0, clip_x1, clip_y1;
     int rx, ry, rw, rh;             // the snapshot rectangle
     uint32_t under, after;          // where its pixels are in the pool; after: NONE until taken
+    bool darkens;                   // a shadow: darkens what is under it
 } draw_t;
 
 #define NONE 0xffffffffu
@@ -170,6 +171,7 @@ static void on_draw(const sprite_draw_t *s)
     memcpy(d->palette, s->palette, sizeof d->palette);
     d->mirrored = s->mirrored;
     d->plain = (s->mode & 0xff0) == 0 && !s->upside_down;
+    d->darkens = (s->mode & 0xff0) >= 0x30 && (s->mode & 0xff0) <= 0x50;
     // where the blitter puts it: the origin less the scaled origin offset;
     // rows are drawn upwards from the bottom one
     double sx = s->sx / 4096.0, sy = s->sy / 4096.0, ox = s->x / 4096.0;
@@ -418,9 +420,24 @@ static uint32_t xrgb(uint16_t p)
     return (r << 19 | (r >> 2) << 16) | (g << 11 | (g >> 2) << 8) | (b << 3 | b >> 2);
 }
 
+/* How much a shadow darkened pixel u to a: 1 - a / u, if it is that for
+   each colour (the blitter halves them, and blends the edges of its runs
+   1/4, 1/2 or 3/4 of the way to that); else 0. */
+static int darkening(uint16_t u, uint16_t a)
+{
+    int su = 0, sa = 0;
+    for (int ch = 0; ch < 3; ch++) { su += u >> 5 * ch & 31; sa += a >> 5 * ch & 31; }
+    if (su < 6 || sa >= su) return 0;
+    double f = (double)sa / su;
+    if (f < 0.4) return 0;
+    for (int ch = 0; ch < 3; ch++)
+        if (fabs((a >> 5 * ch & 31) - f * (u >> 5 * ch & 31)) > 1.5) return 0;
+    return (int)((1 - f) * 255 + 0.5);
+}
+
 int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                bool (*ready)(uint64_t, const uint8_t *, int, int),
-               uint8_t *bd_mask, int16_t *bd_src, hd_backdrop_t *bds, int *nbd)
+               uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd)
 {
     static uint16_t k[320 * 240];
     static uint8_t last[320 * 240];               // 1 + the last draw that wrote a pixel
@@ -454,6 +471,23 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         const draw_t *d = &shown.d[last[p] - 1];
         int x = p % 320 - d->rx, y = p / 320 - d->ry;
         if (shown.pool[d->after + (uint32_t)(y * d->rw + x)] != f[p]) cover[p] = 255;
+    }
+    // shadows over a backdrop's pixels, as it drew them: erased, and the
+    // backdrop darkened there instead
+    memset(bd_dark, 0, 320 * 240);
+    for (int i = 0; on && i < n; i++) {
+        const draw_t *d = &shown.d[i];
+        if (!d->darkens || d->after == NONE) continue;
+        const uint16_t *u = &shown.pool[d->under], *a = &shown.pool[d->after];
+        for (int y = 0; y < d->rh; y++)
+            for (int x = 0; x < d->rw; x++) {
+                int j = y * d->rw + x, p = (d->ry + y) * 320 + d->rx + x, dk;
+                if (u[j] == a[j] || last[p] != i + 1 || k[p] != a[j] || !shown.bd_layer[p] || u[j] != shown.bd[p]) continue;
+                if (!(dk = darkening(u[j] & 0x7fff, a[j] & 0x7fff))) continue;
+                k[p] = u[j];
+                bd_dark[p] = (uint8_t)dk;
+                cover[p] = 0;
+            }
     }
     // erase the HD ones, last first: what was under each comes back
     for (int i = n - 1; i >= 0; i--) {

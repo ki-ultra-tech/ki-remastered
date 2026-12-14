@@ -66,11 +66,12 @@ void hd_vblank(int buffer);     // mem.c: the picture of this buffer was taken
 // sprites in drawing order. ready(hash) says if a sprite's art is loaded,
 // loading it if it can. Returns the number of items. Also the backdrops
 // drawn, a mask (320x240) of where the picture still shows each (its layer,
-// 0 none) and a source map (320x240 x 2) of where in it each pixel is from:
-// x in half pixels (odd: between two), y; a floor's, from its rows.
+// 0 none), a source map (320x240 x 2) of where in it each pixel is from:
+// x in half pixels (odd: between two), y; a floor's, from its rows; and how
+// much shadows darken it (320x240, 255 = black).
 int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h),
-               uint8_t *bd_mask, int16_t *bd_src, hd_backdrop_t *bds, int *nbd);
+               uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd);
 
 // The OpenGL side (hd_gl.c), used by video.c once its context exists.
 // Art is loaded on a worker thread; a sprite is drawn the old way until its

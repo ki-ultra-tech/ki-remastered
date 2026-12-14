@@ -37,9 +37,9 @@ static uint64_t frame;
 static int uploads;
 
 static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_copy;
-static GLuint tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows, tex_ramp;
+static GLuint tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows, tex_ramp, tex_dark;
 static bool aniso;
-static uint8_t cover[320 * 240], bd_mask[320 * 240];
+static uint8_t cover[320 * 240], bd_mask[320 * 240], bd_dark[320 * 240];
 static hd_item_t items[MAX_ITEMS];
 static int nitems;
 static hd_backdrop_t bds[HD_MAX_LAYERS];
@@ -219,18 +219,41 @@ static const char *fs_hd =
 // A backdrop, or a picture a stage video is made of, where the picture still
 // shows it: each pixel from where the source map says it came from (x in
 // half pixels), and within it as far across as this point is.
+// Shadows darken every layer, by as much as the nearest pixels say: the
+// shape smoothed (a cubic B-spline, four filtered reads), then given an
+// edge again, about half a pixel wide.
+#define DARK \
+    "uniform sampler2D dark;\n" \
+    "float dk(vec2 p) { return texture2D(dark, p / vec2(320.0, 240.0)).r; }\n" \
+    "vec4 bw(float v) {\n" \
+    "    vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v, s = n * n * n;\n" \
+    "    float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x;\n" \
+    "    return vec4(x, y, z, 6.0 - x - y - z) / 6.0;\n" \
+    "}\n" \
+    "vec3 shadowed(vec3 c) {\n" \
+    "    vec2 q = pic - 0.5, f = fract(q), n = q - f + 0.5;\n" \
+    "    float m = max(max(dk(n), dk(n + vec2(1.0, 0.0))), max(dk(n + vec2(0.0, 1.0)), dk(n + vec2(1.0, 1.0))));\n" \
+    "    if (m <= 0.0) return c;\n" \
+    "    vec4 wx = bw(f.x), wy = bw(f.y);\n" \
+    "    vec2 sx = vec2(wx.x + wx.y, wx.z + wx.w), sy = vec2(wy.x + wy.y, wy.z + wy.w);\n" \
+    "    vec2 ox = n.x + vec2(-1.0 + wx.y / sx.x, 1.0 + wx.w / sx.y), oy = n.y + vec2(-1.0 + wy.y / sy.x, 1.0 + wy.w / sy.y);\n" \
+    "    float b = sy.x * (sx.x * dk(vec2(ox.x, oy.x)) + sx.y * dk(vec2(ox.y, oy.x))) +\n" \
+    "              sy.y * (sx.x * dk(vec2(ox.x, oy.y)) + sx.y * dk(vec2(ox.y, oy.y)));\n" \
+    "    return c * (1.0 - m * smoothstep(0.3, 0.7, b / m));\n" \
+    "}\n"
 static const char *fs_bd =
     "#version 120\n"
     "uniform sampler2D art, mask, src;\n"
     "uniform float layer;\n"
     "uniform vec2 size;\n"
     "varying vec2 tc, pic;\n"
+    DARK
     "void main() {\n"
     "    vec2 n = floor(pic), at = (n + 0.5) / vec2(320.0, 240.0);\n"
     "    if (abs(texture2D(mask, at).r * 255.0 - layer) > 0.5) discard;\n"
     "    vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
     "    vec2 from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
-    "    gl_FragColor = vec4(texture2D(art, from / size).rgb, 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(texture2D(art, from / size).rgb), 1.0);\n"
     "}\n";
 
 // A piece of the floor, in two passes: first in the pixels it drew, where
@@ -257,7 +280,8 @@ static const char *fs_bd =
     "    float m = texture2D(mask, (floor(pic) + 0.5) / vec2(320.0, 240.0)).r * 255.0;\n" \
     "    if (edges < 0.5) return abs(m - layer) > 0.5;\n" \
     "    return m < 0.5 || pic.x < mix(at(4.0, r0), at(4.0, r1), t) || pic.x >= mix(at(5.0, r0), at(5.0, r1), t);\n" \
-    "}\n"
+    "}\n" \
+    DARK
 
 // Its texture: row y shows it from (u + x * du, v + x * dv). The game draws
 // each pixel from where its left edge is, so its middle is half a step on.
@@ -270,7 +294,7 @@ static const char *fs_floor =
     "void main() {\n"
     "    if (hidden()) discard;\n"
     "    vec2 uv = mix(row(r0, pic.x - 0.5), row(r1, pic.x - 0.5), t);\n"
-    "    gl_FragColor = vec4(texture2D(art, uv / size).rgb, 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(texture2D(art, uv / size).rgb), 1.0);\n"
     "}\n";
 
 // Or its colour.
@@ -280,7 +304,7 @@ static const char *fs_flat =
     FLOOR_COMMON
     "void main() {\n"
     "    if (hidden()) discard;\n"
-    "    gl_FragColor = vec4(colour, 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(colour), 1.0);\n"
     "}\n";
 
 // Or shaded: the colour of its shade there, from between the two nearest
@@ -294,7 +318,7 @@ static const char *fs_shade =
     "void main() {\n"
     "    if (hidden()) discard;\n"
     "    float s = clamp(plane.x + plane.y * pic.x + plane.z * pic.y, 0.5, rampn - 0.5);\n"
-    "    gl_FragColor = vec4(texture2D(ramp, vec2(s / 256.0, ramprow)).rgb, 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(texture2D(ramp, vec2(s / 256.0, ramprow)).rgb), 1.0);\n"
     "}\n";
 
 static const char *vs_copy =
@@ -352,6 +376,11 @@ bool hd_gl_init(void)
     p_glUniform1i(p_glGetUniformLocation(prog_shade, "ramp"), 0);
     p_glUniform1i(p_glGetUniformLocation(prog_shade, "rows"), 1);
     p_glUniform1i(p_glGetUniformLocation(prog_shade, "mask"), 2);
+    GLuint layers[4] = { prog_bd, prog_floor, prog_flat, prog_shade };
+    for (int i = 0; i < 4; i++) {
+        p_glUseProgram(layers[i]);
+        p_glUniform1i(p_glGetUniformLocation(layers[i], "dark"), 3);
+    }
     p_glUseProgram(prog_flat);
     p_glUniform1i(p_glGetUniformLocation(prog_flat, "rows"), 1);
     p_glUniform1i(p_glGetUniformLocation(prog_flat, "mask"), 2);
@@ -386,6 +415,10 @@ bool hd_gl_init(void)
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ROW_COLS * HD_MAX_LAYERS, 240, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pal = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    tex_dark = texture(GL_LINEAR);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, 320, 240, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, NULL);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     tex_ramp = texture(GL_LINEAR);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, HD_MAX_LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pic = texture(GL_NEAREST);
@@ -454,7 +487,7 @@ bool hd_gl_prepare(uint32_t *picture)
     frame++;
     uploads = 0;
     static int16_t bd_src[320 * 240 * 2];
-    nitems = hd_prepare(picture, cover, items, MAX_ITEMS, ready, bd_mask, bd_src, bds, &nbd);
+    nitems = hd_prepare(picture, cover, items, MAX_ITEMS, ready, bd_mask, bd_src, bd_dark, bds, &nbd);
     int nready = 0;
     bool floors = false;
     for (int i = 0; i < nbd; i++) {
@@ -466,11 +499,17 @@ bool hd_gl_prepare(uint32_t *picture)
     if (stats && frame % 120 == 0)
         fprintf(stderr, "hd: frame %llu, %d sprites and %d backdrops drawn in HD, %zu MB of art on the GPU\n",
                 (unsigned long long)frame, nitems, nready, resident >> 20);
+    // a layer whose art isn't there yet shows as the game drew it: nothing
+    // else draws over it either
+    for (int p = 0; p < 320 * 240 && nready < nbd; p++)
+        if (bd_mask[p] && !bd_ready[bd_mask[p] - 1]) bd_mask[p] = 0;
     if (nready) {
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, tex_mask);
         p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_LUMINANCE, GL_UNSIGNED_BYTE, bd_mask);
+        p_glBindTexture(GL_TEXTURE_2D, tex_dark);
+        p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_LUMINANCE, GL_UNSIGNED_BYTE, bd_dark);
         p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         static uint8_t src[320 * 240][4];
         for (int p = 0; p < 320 * 240; p++) {
@@ -541,6 +580,8 @@ static void draw_layer(int i, bool edges)
 
 static void draw_backdrops(void)
 {
+    p_glActiveTexture(GL_TEXTURE3);
+    p_glBindTexture(GL_TEXTURE_2D, tex_dark);
     p_glActiveTexture(GL_TEXTURE2);
     p_glBindTexture(GL_TEXTURE_2D, tex_mask);
     p_glDisable(GL_BLEND);
