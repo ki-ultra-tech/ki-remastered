@@ -322,14 +322,15 @@ folder), and `hd_sprites = yes` in the `[video]` section turns it on. Each
 sprite keeps the game's colours as they change (fades, flashes, costumes).
 
 Most stages play their background from a video made of a few pictures of
-the stage. Those can't be found on the disk beforehand: the first time you
-see a stage, its pictures are saved in the pack's `todo` folder, and running
-the upscaler again adds them (`--backgrounds-only` does just that, in a
-minute or so). A few stages' animated skies are drawn as before.
+the stage, and Killer Instinct 2's other stages have a floor of textured
+tiles. Neither can be found on the disk beforehand: the first time you see
+a stage, its pictures and textures are saved in the pack's `todo` folder,
+and running the upscaler again adds them (`--backgrounds-only` does just
+that, in a minute or so). A few stages' animated skies are drawn as before.
 
 Shadows, glows and see-through effects are still drawn as before, as are
-the floors, and anything whose art hasn't loaded yet shows the original
-until it has. It doesn't apply while a shader preset is on.
+Killer Instinct's floors, and anything whose art hasn't loaded yet shows
+the original until it has. It doesn't apply while a shader preset is on.
 `--only-captured` with `--capture DIR` (folders recorded with
 `KI2_SPRITES=DIR`) limits the pack to the characters seen in a recording,
 for a quick test.

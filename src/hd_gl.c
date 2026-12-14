@@ -11,12 +11,14 @@
 #define MAX_ITEMS 250
 #define QN 1024
 #define UPLOADS_PER_FRAME 6         // more wait for the next frame
+#define ROW_COLS 6                  // a floor piece's values a row (upload_rows)
 
 enum { A_NONE, A_LOADING, A_DECODED, A_READY, A_MISSING };
 
 typedef struct {
     uint64_t hash;
     bool backdrop;                  // bg_<hash>.png, no palette or colour indices
+    bool tiled;                     // a floor's texture: repeats both ways
     int state, w, h;
     uint8_t *rgba;                  // decoded, not yet uploaded
     uint16_t *ref;                  // the palette the art was made with
@@ -34,13 +36,14 @@ static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
 
-static GLuint prog, prog_bd, prog_copy, tex_cover, tex_pal, tex_pic, tex_mask, tex_src;
+static GLuint prog, prog_bd, prog_floor, prog_flat, prog_copy, tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows;
+static bool aniso;
 static uint8_t cover[320 * 240], bd_mask[320 * 240];
 static hd_item_t items[MAX_ITEMS];
 static int nitems;
-static hd_backdrop_t bds[4];
+static hd_backdrop_t bds[HD_MAX_LAYERS];
 static int nbd;
-static bool bd_ready[4];
+static bool bd_ready[HD_MAX_LAYERS];
 
 static art_t *slot(uint64_t hash)
 {
@@ -103,12 +106,18 @@ static void upload(art_t *a, const uint8_t *index, int w, int h)
 {
     p_glActiveTexture(GL_TEXTURE0);
     // a backdrop: no mipmaps, since where its pixels come from jumps about
-    // (a stage video's blocks), which would pick tiny ones along the joins
-    a->art = texture(a->backdrop ? GL_LINEAR : GL_LINEAR_MIPMAP_LINEAR);
+    // (a stage video's blocks), which would pick tiny ones along the joins;
+    // a floor's texture needs them, seen far off and at a slant
+    bool mip = !a->backdrop || a->tiled;
+    a->art = texture(mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
     if (a->backdrop) p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);   // it wraps round
+    if (a->tiled) {
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        if (aniso) p_glTexParameteri(GL_TEXTURE_2D, 0x84FE, 8);    // GL_TEXTURE_MAX_ANISOTROPY_EXT
+    }
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, a->w, a->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, a->rgba);
-    if (!a->backdrop) p_glGenerateMipmap(GL_TEXTURE_2D);
-    a->bytes = (size_t)a->w * a->h * 4 * (a->backdrop ? 3 : 4) / 3;    // with mipmaps
+    if (mip) p_glGenerateMipmap(GL_TEXTURE_2D);
+    a->bytes = (size_t)a->w * a->h * 4 * (mip ? 4 : 3) / 3;    // with mipmaps
     if (index) {
         a->idx = texture(GL_NEAREST);
         p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -125,11 +134,11 @@ static void upload(art_t *a, const uint8_t *index, int w, int h)
 
 // Is this art ready to draw? Starts loading it if not. A sprite's colour
 // indices (w x h) go with it; a backdrop (index NULL) is w x h pixels.
-static bool ready_art(uint64_t hash, const uint8_t *index, int w, int h)
+static bool ready_art(uint64_t hash, const uint8_t *index, int w, int h, bool tiled)
 {
     SDL_LockMutex(mu);
     art_t *a = slot(hash);
-    if (!a->hash) { a->hash = hash; a->state = A_NONE; a->backdrop = !index; }
+    if (!a->hash) { a->hash = hash; a->state = A_NONE; a->backdrop = !index; a->tiled = tiled; }
     int st = a->state;
     if (st == A_NONE && !wait_load) {
         if (qtail - qhead < QN) { a->state = A_LOADING; queue[qtail++ % QN] = (int)(a - arts); SDL_CondSignal(cv); }
@@ -159,7 +168,7 @@ static bool ready_art(uint64_t hash, const uint8_t *index, int w, int h)
     return true;
 }
 
-static bool ready(uint64_t hash, const uint8_t *index, int w, int h) { return ready_art(hash, index, w, h); }
+static bool ready(uint64_t hash, const uint8_t *index, int w, int h) { return ready_art(hash, index, w, h, false); }
 
 // Over the budget: let go of the art drawn longest ago (not this frame's).
 static void evict(void)
@@ -223,6 +232,56 @@ static const char *fs_bd =
     "    gl_FragColor = vec4(texture2D(art, from / size).rgb, 1.0);\n"
     "}\n";
 
+// A piece of the floor, in two passes: first in the pixels it drew, where
+// the mask still holds its layer; then with its own straight edges (the
+// rows texture holds where they cross the middle of each row: between rows,
+// the mean), wherever the mask holds any layer, which gives the pieces drawn
+// over it theirs, and covers the backdrop's pixels it only partly covered.
+// The rows texture: 16.16 values, a 32-bit value to a pixel, 6 of them a
+// row; this piece's are at column base.
+#define FLOOR_COMMON \
+    "uniform sampler2D mask, rows;\n" \
+    "uniform float layer, edges, base, width;\n" \
+    "uniform vec4 clip;\n" \
+    "varying vec2 tc, pic;\n" \
+    "float at(float c, float r) {\n" \
+    "    vec4 s = floor(texture2D(rows, vec2((base + c + 0.5) / width, (r + 0.5) / 240.0)) * 255.0 + 0.5);\n" \
+    "    float hi = s.b + s.a * 256.0;\n" \
+    "    if (hi >= 32768.0) hi -= 65536.0;\n" \
+    "    return hi + (s.r + s.g * 256.0) / 65536.0;\n" \
+    "}\n" \
+    "float y = pic.y - 0.5, r0 = clamp(floor(y), clip.y, clip.w - 1.0), r1 = min(r0 + 1.0, clip.w - 1.0), t = clamp(y - r0, 0.0, 1.0);\n" \
+    "bool hidden() {\n" \
+    "    if (pic.y < clip.y || pic.y >= clip.w) return true;\n" \
+    "    float m = texture2D(mask, (floor(pic) + 0.5) / vec2(320.0, 240.0)).r * 255.0;\n" \
+    "    if (edges < 0.5) return abs(m - layer) > 0.5;\n" \
+    "    return m < 0.5 || pic.x < mix(at(4.0, r0), at(4.0, r1), t) || pic.x >= mix(at(5.0, r0), at(5.0, r1), t);\n" \
+    "}\n"
+
+// Its texture: row y shows it from (u + x * du, v + x * dv). The game draws
+// each pixel from where its left edge is, so its middle is half a step on.
+static const char *fs_floor =
+    "#version 120\n"
+    "uniform sampler2D art;\n"
+    "uniform vec2 size;\n"
+    FLOOR_COMMON
+    "vec2 row(float r, float x) { return vec2(at(0.0, r) + at(1.0, r) * x, at(2.0, r) + at(3.0, r) * x); }\n"
+    "void main() {\n"
+    "    if (hidden()) discard;\n"
+    "    vec2 uv = mix(row(r0, pic.x - 0.5), row(r1, pic.x - 0.5), t);\n"
+    "    gl_FragColor = vec4(texture2D(art, uv / size).rgb, 1.0);\n"
+    "}\n";
+
+// Or its colour.
+static const char *fs_flat =
+    "#version 120\n"
+    "uniform vec3 colour;\n"
+    FLOOR_COMMON
+    "void main() {\n"
+    "    if (hidden()) discard;\n"
+    "    gl_FragColor = vec4(colour, 1.0);\n"
+    "}\n";
+
 static const char *vs_copy =
     "#version 120\n"
     "attribute vec2 pos;\n"
@@ -271,7 +330,17 @@ bool hd_gl_init(void)
 {
     if (ready_gl) return true;
     if (!hd_enabled()) return false;
-    if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_copy = program(vs_copy, fs_copy))) return false;
+    if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_floor = program(vs_hd, fs_floor)) ||
+        !(prog_flat = program(vs_hd, fs_flat)) || !(prog_copy = program(vs_copy, fs_copy))) return false;
+    p_glUseProgram(prog_flat);
+    p_glUniform1i(p_glGetUniformLocation(prog_flat, "rows"), 1);
+    p_glUniform1i(p_glGetUniformLocation(prog_flat, "mask"), 2);
+    p_glUseProgram(prog_floor);
+    p_glUniform1i(p_glGetUniformLocation(prog_floor, "art"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_floor, "rows"), 1);
+    p_glUniform1i(p_glGetUniformLocation(prog_floor, "mask"), 2);
+    const char *ext = (const char *)p_glGetString(GL_EXTENSIONS);
+    aniso = ext && strstr(ext, "GL_EXT_texture_filter_anisotropic");
     p_glUseProgram(prog_bd);
     p_glUniform1i(p_glGetUniformLocation(prog_bd, "art"), 0);
     p_glUniform1i(p_glGetUniformLocation(prog_bd, "mask"), 2);
@@ -293,6 +362,8 @@ bool hd_gl_init(void)
     p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     tex_src = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 320, 240, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    tex_rows = texture(GL_NEAREST);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ROW_COLS * HD_MAX_LAYERS, 240, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pal = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pic = texture(GL_NEAREST);
@@ -309,6 +380,34 @@ bool hd_gl_init(void)
     return true;
 }
 
+// The floor pieces' rows, 6 columns a layer: where each is in the texture,
+// and its edges. Rows a piece doesn't have take the nearest that it does,
+// for the mean between rows at its top and bottom.
+static void upload_rows(void)
+{
+    static uint8_t px[240][ROW_COLS * HD_MAX_LAYERS][4];
+    for (int i = 0; i < nbd; i++) {
+        if (!bd_ready[i] || bds[i].kind == HD_PICTURE) continue;
+        const int32_t *r = bds[i].rows_at;
+        for (int part = 0; part < 2; part++) {      // columns 0-3 (the texture), 4-5 (the edges)
+            int c0 = part ? 4 : 0, c1 = part ? 6 : 4, last = -1;
+            for (int y = 0; y < 240; y++) {
+                int from = r[ROW_COLS * y + c0] != INT32_MIN ? y : last;
+                if (from < 0)
+                    for (int k = y + 1; k < 240 && from < 0; k++) if (r[ROW_COLS * k + c0] != INT32_MIN) from = k;
+                if (from < 0) break;
+                if (r[ROW_COLS * y + c0] != INT32_MIN) last = y;
+                for (int c = c0; c < c1; c++) {
+                    uint32_t v = (uint32_t)r[ROW_COLS * from + c];
+                    for (int b = 0; b < 4; b++) px[y][ROW_COLS * i + c][b] = (uint8_t)(v >> (8 * b));
+                }
+            }
+        }
+    }
+    p_glBindTexture(GL_TEXTURE_2D, tex_rows);
+    p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ROW_COLS * HD_MAX_LAYERS, 240, GL_RGBA, GL_UNSIGNED_BYTE, px);
+}
+
 static int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
 bool hd_gl_prepare(uint32_t *picture)
@@ -319,7 +418,12 @@ bool hd_gl_prepare(uint32_t *picture)
     static int16_t bd_src[320 * 240 * 2];
     nitems = hd_prepare(picture, cover, items, MAX_ITEMS, ready, bd_mask, bd_src, bds, &nbd);
     int nready = 0;
-    for (int i = 0; i < nbd; i++) nready += bd_ready[i] = ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows);
+    bool floors = false;
+    for (int i = 0; i < nbd; i++) {
+        bd_ready[i] = bds[i].kind == HD_FLAT || ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR);
+        nready += bd_ready[i];
+        floors |= bd_ready[i] && bds[i].kind != HD_PICTURE;
+    }
     if (stats && frame % 120 == 0)
         fprintf(stderr, "hd: frame %llu, %d sprites and %d backdrops drawn in HD, %zu MB of art on the GPU\n",
                 (unsigned long long)frame, nitems, nready, resident >> 20);
@@ -336,6 +440,7 @@ bool hd_gl_prepare(uint32_t *picture)
         }
         p_glBindTexture(GL_TEXTURE_2D, tex_src);
         p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_RGBA, GL_UNSIGNED_BYTE, src);
+        if (floors) upload_rows();
     } else nbd = 0;
     if (!nitems) { evict(); return nbd > 0; }
     static uint8_t pal[256][128][4];
@@ -359,29 +464,48 @@ bool hd_gl_prepare(uint32_t *picture)
     return true;
 }
 
-static void draw_backdrops(void)
+static void draw_layer(int i, bool edges)
 {
-    p_glUseProgram(prog_bd);
-    p_glActiveTexture(GL_TEXTURE2);
-    p_glBindTexture(GL_TEXTURE_2D, tex_mask);
+    const hd_backdrop_t *b = &bds[i];
+    GLuint pr = b->kind == HD_FLOOR ? prog_floor : b->kind == HD_FLAT ? prog_flat : prog_bd;
+    p_glUseProgram(pr);
+    p_glUniform1f(p_glGetUniformLocation(pr, "layer"), (GLfloat)b->layer);
     p_glActiveTexture(GL_TEXTURE1);
-    p_glBindTexture(GL_TEXTURE_2D, tex_src);
-    p_glDisable(GL_BLEND);
-    GLint u_layer = p_glGetUniformLocation(prog_bd, "layer"), u_size = p_glGetUniformLocation(prog_bd, "size");
-    static const GLfloat pos[8] = { 0, 240, 320, 240, 0, 0, 320, 0 };
-    p_glEnableVertexAttribArray(0);
-    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
-    p_glDisableVertexAttribArray(1);
-    p_glVertexAttrib4f(1, 0, 0, 0, 1);
-    for (int i = 0; i < nbd; i++) {
-        if (!bd_ready[i]) continue;
-        const hd_backdrop_t *b = &bds[i];
+    p_glBindTexture(GL_TEXTURE_2D, b->kind == HD_PICTURE ? tex_src : tex_rows);
+    if (b->kind != HD_FLAT) {
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
-        p_glUniform1f(u_layer, (GLfloat)b->layer);
-        p_glUniform2f(u_size, (GLfloat)b->width, (GLfloat)b->rows);
-        p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        p_glUniform2f(p_glGetUniformLocation(pr, "size"), (GLfloat)b->width, (GLfloat)b->rows);
     }
+    GLfloat x0 = (GLfloat)b->x0, x1 = (GLfloat)b->x1;
+    if (b->kind != HD_PICTURE) {
+        p_glUniform1f(p_glGetUniformLocation(pr, "edges"), edges ? 1.0f : 0.0f);
+        p_glUniform1f(p_glGetUniformLocation(pr, "base"), (GLfloat)(ROW_COLS * i));
+        p_glUniform1f(p_glGetUniformLocation(pr, "width"), (GLfloat)(ROW_COLS * HD_MAX_LAYERS));
+        p_glUniform4f(p_glGetUniformLocation(pr, "clip"), x0, (GLfloat)b->y0, x1, (GLfloat)b->y1);
+        if (edges) { x0 -= 1; x1 += 1; }            // its edges may be a little outside its pixels
+    }
+    if (b->kind == HD_FLAT) {
+        uint16_t c = b->colour;
+        p_glUniform3f(p_glGetUniformLocation(pr, "colour"), (c & 31) / 31.0f, (c >> 5 & 31) / 31.0f, (c >> 10 & 31) / 31.0f);
+    }
+    const GLfloat pos[8] = { x0, (GLfloat)b->y1, x1, (GLfloat)b->y1, x0, (GLfloat)b->y0, x1, (GLfloat)b->y0 };
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
+    p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+static void draw_backdrops(void)
+{
+    p_glActiveTexture(GL_TEXTURE2);
+    p_glBindTexture(GL_TEXTURE_2D, tex_mask);
+    p_glDisable(GL_BLEND);
+    p_glEnableVertexAttribArray(0);
+    p_glDisableVertexAttribArray(1);
+    p_glVertexAttrib4f(1, 0, 0, 0, 1);
+    for (int i = 0; i < nbd; i++)
+        if (bd_ready[i]) draw_layer(i, false);
+    for (int i = 0; i < nbd; i++)                   // the floor's straight edges
+        if (bd_ready[i] && bds[i].kind != HD_PICTURE) draw_layer(i, true);
     p_glActiveTexture(GL_TEXTURE0);
 }
 

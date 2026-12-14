@@ -79,6 +79,7 @@ typedef struct {
     uint64_t hash;              // of its pixels (BGR555)
     const uint16_t *pixels;
     int width, rows;
+    bool tiled;                 // a floor's texture, repeated both ways
 } bg_picture_t;
 
 typedef struct {
@@ -93,6 +94,30 @@ typedef struct {
 
 typedef void (*bgframe_watch_fn)(const bgframe_draw_t *d);
 bool bgframes_watch(bgframe_watch_fn fn);
+
+// A piece of the floor, as its routine left it: a polygon of the ground,
+// filled with a texture tiled over it in perspective, or with one colour.
+typedef struct {
+    const uint16_t *pixels;     // the framebuffer after it: 320x240, BGR555 (rows y0 .. y1 - 1)
+    int buffer;
+    const uint8_t *drawn;       // 320x240: 1 where it drew what it should have
+    int x0, y0, x1, y1;         // around the pixels it drew (drawn is 0 elsewhere)
+    const int16_t *left, *right;    // 240: the first and last pixel of each row
+                                    // y0 .. y1 - 1 (none if left > right)
+    bool textured;
+    bg_picture_t tex;           // textured: the texture (the game draws smaller
+                                // copies of it far off)
+    const int32_t *rows;        // textured: where each row is in it, 240 x 4: u at
+                                // x = 0 and its step across, v and its step, in
+                                // 16.16 texels (counted from some whole number of
+                                // textures); [0] INT32_MIN for rows not drawn.
+                                // Pixel x of row y shows the texel at (u + x * du,
+                                // v + x * dv).
+    uint16_t colour;            // !textured: BGR555
+} floor_draw_t;
+
+typedef void (*floor_watch_fn)(const floor_draw_t *d);
+bool floors_watch(floor_watch_fn fn);
 
 // Call fn at every call of the blitter, before it draws. False if the
 // profile doesn't know the blitter. Watchers only read.

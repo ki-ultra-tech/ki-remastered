@@ -3,6 +3,7 @@
 #include "game.h"
 #include "mem.h"
 #include "sprites.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,7 +17,7 @@
 
 #define MAX_DRAWS 250               // the cover map holds orders up to 254
 #define POOL (4u << 20)             // snapshot pixels per list
-#define MAX_BACKDROPS 4
+#define MAX_BACKDROPS HD_MAX_LAYERS
 
 typedef struct {
     uint64_t hash;
@@ -43,6 +44,7 @@ typedef struct {
     uint16_t *bd;                   // 320x240
     uint8_t *bd_layer;              // 1 + the backdrop that drew each pixel, 0 none
     int16_t *bd_src;                // and where in its picture: x in half pixels, y
+    int32_t (*rows)[240][6];        // a floor piece's: where each row is in its texture, its edges
 } list_t;
 
 static list_t lists[2], shown;
@@ -205,7 +207,9 @@ static void on_backdrop(const backdrop_draw_t *s)
     list_t *l = begin(s->buffer);
     if (l->nb == MAX_BACKDROPS) return;
     hd_backdrop_t *b = &l->b[l->nb++];
-    *b = (hd_backdrop_t){ s->hash, s->width, s->rows, l->nb };
+    memset(b, 0, sizeof *b);
+    b->hash = s->hash; b->width = s->width; b->rows = s->rows; b->layer = l->nb;
+    b->x0 = 0; b->x1 = 320; b->y0 = clampi(s->row, 0, 240); b->y1 = clampi(s->row + s->draw_rows, 0, 240);
     // what it puts on the screen: column x shows picture column scroll + x,
     // wrapping round
     for (int y = s->row < 0 ? 0 : s->row; y < 240 && y < s->row + s->draw_rows; y++) {
@@ -240,7 +244,7 @@ static void want_art(const bg_picture_t *pic)
     if (f) { fclose(f); return; }
     snprintf(path, sizeof path, "%s/todo", pack);
     make_dir(path);
-    snprintf(path, sizeof path, "%s/todo/backdrop_%016llx.bin", pack, (unsigned long long)pic->hash);
+    snprintf(path, sizeof path, "%s/todo/%s_%016llx.bin", pack, pic->tiled ? "tile" : "backdrop", (unsigned long long)pic->hash);
     if ((f = fopen(path, "rb"))) { fclose(f); return; }
     if (!(f = fopen(path, "wb"))) return;
     int16_t hd[2] = { (int16_t)pic->width, (int16_t)pic->rows };
@@ -260,16 +264,95 @@ static void on_bgframe(const bgframe_draw_t *s)
         if (!layer[k]) {
             if (l->nb == MAX_BACKDROPS) layer[k] = -1;
             else {
-                l->b[l->nb] = (hd_backdrop_t){ s->pic[k].hash, s->pic[k].width, s->pic[k].rows, l->nb + 1 };
+                hd_backdrop_t *b = &l->b[l->nb];
+                memset(b, 0, sizeof *b);
+                b->hash = s->pic[k].hash; b->width = s->pic[k].width; b->rows = s->pic[k].rows;
+                b->layer = l->nb + 1;
+                b->x0 = 320; b->y0 = 240;
                 layer[k] = ++l->nb;
             }
         }
         if (layer[k] < 0) continue;
+        hd_backdrop_t *b = &l->b[layer[k] - 1];
+        int x = p % 320, y = p / 320;
+        if (x < b->x0) b->x0 = x;
+        if (x >= b->x1) b->x1 = x + 1;
+        if (y < b->y0) b->y0 = y;
+        if (y >= b->y1) b->y1 = y + 1;
         l->bd[p] = s->pixels[p];
         l->bd_layer[p] = (uint8_t)layer[k];
         l->bd_src[2 * p] = s->src[2 * p];
         l->bd_src[2 * p + 1] = s->src[2 * p + 1];
     }
+}
+
+/* A side of a piece of the floor, as straight lines: where each row's first
+   pixel is (or one past its last) is within half a pixel of where the edge
+   crosses the middle of the row, so a line goes on for as long as every
+   row is within 0.75 of it (fitted by least squares). Rows without pixels
+   end a line. */
+static void fit_side(const float *x, const bool *has, int y0, int y1, float *out)
+{
+    for (int s = y0; s < y1;) {
+        if (!has[s]) { s++; continue; }
+        int best = s + 1;
+        double ba = x[s], bb = 0;
+        for (int e = s + 2; e <= y1 && has[e - 1]; e++) {
+            double n = e - s, sy = 0, sx = 0, syy = 0, sxy = 0;
+            for (int i = s; i < e; i++) { double t = i - s; sy += t; sx += x[i]; syy += t * t; sxy += t * x[i]; }
+            double b = (n * sxy - sy * sx) / (n * syy - sy * sy), a = (sx - b * sy) / n;
+            bool ok = true;
+            for (int i = s; i < e && ok; i++) ok = fabs(a + b * (i - s) - x[i]) <= 0.75;
+            if (!ok) break;
+            best = e; ba = a; bb = b;
+        }
+        for (int i = s; i < best; i++) out[i] = (float)(ba + bb * (i - s));
+        s = best;
+    }
+}
+
+// A piece of the floor: a layer of its own, over what was there.
+static void on_floor_piece(const floor_draw_t *s)
+{
+    if (s->textured) want_art(&s->tex);
+    list_t *l = begin(s->buffer);
+    if (l->nb == MAX_BACKDROPS) return;
+    hd_backdrop_t *b = &l->b[l->nb];
+    memset(b, 0, sizeof *b);
+    b->layer = ++l->nb;
+    b->x0 = s->x0; b->y0 = s->y0; b->x1 = s->x1; b->y1 = s->y1;
+    int32_t (*rows)[6] = l->rows[b->layer - 1];
+    for (int y = 0; y < 240; y++) rows[y][0] = rows[y][4] = INT32_MIN;
+    if (s->textured) {
+        b->kind = HD_FLOOR;
+        b->hash = s->tex.hash; b->width = s->tex.width; b->rows = s->tex.rows;
+        for (int y = 0; y < 240; y++) memcpy(rows[y], s->rows + 4 * y, 16);
+    } else {
+        b->kind = HD_FLAT;
+        b->colour = s->colour;
+    }
+    // its edges, a little outside, so pieces side by side leave no gaps
+    float xl[240], xr[240], fl[240] = { 0 }, fr[240] = { 0 };
+    bool has[240] = { false };
+    for (int y = s->y0; y < s->y1; y++) {
+        has[y] = s->left[y] <= s->right[y];
+        xl[y] = s->left[y];
+        xr[y] = s->right[y] + 1.0f;
+    }
+    fit_side(xl, has, s->y0, s->y1, fl);
+    fit_side(xr, has, s->y0, s->y1, fr);
+    for (int y = s->y0; y < s->y1; y++) {
+        if (!has[y]) continue;
+        rows[y][4] = (int32_t)((fl[y] - 0.25f) * 65536.0f);
+        rows[y][5] = (int32_t)((fr[y] + 0.25f) * 65536.0f);
+    }
+    for (int y = s->y0; y < s->y1; y++)
+        for (int x = s->x0; x < s->x1; x++) {
+            int p = y * 320 + x;
+            if (!s->drawn[p]) continue;
+            l->bd[p] = s->pixels[p];
+            l->bd_layer[p] = (uint8_t)b->layer;
+        }
 }
 
 void hd_vblank(int b)
@@ -290,6 +373,8 @@ void hd_vblank(int b)
     memcpy(shown.bd, l->bd, 320 * 240 * 2);
     memcpy(shown.bd_layer, l->bd_layer, 320 * 240);
     memcpy(shown.bd_src, l->bd_src, 320 * 240 * 4);
+    for (int i = 0; i < l->nb; i++)
+        if (l->b[i].kind != HD_PICTURE) memcpy(shown.rows[i], l->rows[i], sizeof l->rows[0]);
     shown_buffer = b;
     l->presented = true;
 }
@@ -304,11 +389,13 @@ bool hd_init(const char *pack_dir)
         all[i]->bd = calloc(320 * 240, 2);
         all[i]->bd_layer = calloc(320 * 240, 1);
         all[i]->bd_src = calloc(320 * 240, 4);
+        all[i]->rows = calloc(MAX_BACKDROPS, sizeof *all[i]->rows);
     }
     indices = calloc(INDEX_SLOTS, sizeof *indices);
     on = sprites_watch(on_draw);
     if (on) backdrops_watch(on_backdrop);
     if (on) bgframes_watch(on_bgframe);
+    if (on) floors_watch(on_floor_piece);
     if (on) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }
@@ -374,6 +461,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
     // where the picture (without the HD sprites) still shows a backdrop
     *nbd = on ? shown.nb : 0;
     memcpy(bds, shown.b, sizeof shown.b[0] * (size_t)*nbd);
+    for (int i = 0; i < *nbd; i++) bds[i].rows_at = bds[i].kind != HD_PICTURE ? &shown.rows[i][0][0] : NULL;
     for (int p = 0; p < 320 * 240; p++) bd_mask[p] = *nbd && k[p] == shown.bd[p] ? shown.bd_layer[p] : 0;
     memcpy(bd_src, shown.bd_src, 320 * 240 * 4);
     int m = 0;

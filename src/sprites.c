@@ -91,6 +91,15 @@ uint32_t sprite_check(const uint8_t *d, size_t n, bool *glow)
 /* Watching the blitter                                             */
 /* ---------------------------------------------------------------- */
 
+// The framebuffer the game is drawing into (profile blit_dest): 0 or 1.
+static int draw_buffer(void)
+{
+    uint32_t dest = 0;
+    if (game.blit_dest_ptr) hook_peek(0x88000000u + game.blit_dest, &dest, 4);
+    else { uint8_t b = 0; hook_peek(0x88000000u + game.blit_dest, &b, 1); dest = (b & 1) ? 0x58000 : 0x30000; }
+    return (dest & 0xfffff) == 0x58000;
+}
+
 static void on_blit(uint32_t pc, bool link, const cpu_t *c, void *user)
 {
     (void)pc; (void)link; (void)user;
@@ -136,10 +145,7 @@ static void on_blit(uint32_t pc, bool link, const cpu_t *c, void *user)
     d.mode = (int32_t)c->r[22];
     d.clip_x0 = (int32_t)c->r[26]; d.clip_x1 = (int32_t)c->r[27];
     d.clip_y0 = (int32_t)c->r[28]; d.clip_y1 = (int32_t)c->r[30];
-    uint32_t dest = 0;
-    if (game.blit_dest_ptr) hook_peek(0x88000000u + game.blit_dest, &dest, 4);
-    else { uint8_t b = 0; hook_peek(0x88000000u + game.blit_dest, &b, 1); dest = (b & 1) ? 0x58000 : 0x30000; }
-    d.buffer = (dest & 0xfffff) == 0x58000;
+    d.buffer = draw_buffer();
     for (int i = 0; i < nwatch; i++) watchers[i](&d);
 }
 
@@ -295,7 +301,7 @@ static bool read_picture(int k, uint32_t va, int width, int rows)
     if (!px) return false;
     vf_px[k] = px;
     if (!hook_peek(va, px, n)) return false;
-    vf_pics[k] = (bg_picture_t){ sprite_hash(px, n), px, width, rows };
+    vf_pics[k] = (bg_picture_t){ sprite_hash(px, n), px, width, rows, false };
     return true;
 }
 
@@ -455,7 +461,7 @@ static bool runs_pictures(uint32_t tables)
             if (y == 239) vf_npics = k + 1;
         }
         if (vf_npics != k + 1) break;
-        vf_pics[k] = (bg_picture_t){ sprite_hash(px, 320 * 240 * 2), px, 320, 240 };
+        vf_pics[k] = (bg_picture_t){ sprite_hash(px, 320 * 240 * 2), px, 320, 240, false };
     }
     if (vf_npics < 2) return false;
     // the sky, a row more for the end of the last row's scroll; it can be
@@ -590,6 +596,202 @@ bool bgframes_watch(bgframe_watch_fn fn)
     return vf_hooked;
 }
 
+/* The floor (profile floor): polygons of the ground, filled one at a time
+   with a texture tiled over them in perspective (floor) or with a colour
+   (floor_flat), both returning to floor_ret, with k1 = the polygon. The
+   routines fill the rows of the spans at floor_vars[0] (int16: the first
+   row, the last, then where each row starts) and + 0x400 (where they end),
+   which the polygon's edges were drawn into. The colour is k1's int16 at
+   2. The texture's routine is called with v0 = the texture: int16 L, then
+   an int16 offset from v0 to each of its L levels of detail, level m being
+   2^(L-1-m) pixels square; v1 = 20 bytes for each row from row
+   floor_vars[2] down: u and v at x = 0 (shifted right 2) and their steps
+   across, in 16.16 texels of level 0, and the level to draw it from; t5 =
+   1: a quarter turn, 2: a half turn. k1's int16 at 8 and 10 are added to
+   the camera's x and y (words at floor_vars[1] + 4 and + 0). */
+static floor_watch_fn fl_watchers[MAX_WATCH];
+static int nfl;
+static bool fl_hooked, fl_checked, fl_off;
+static int fl_buffer = -1, fl_kind;     // 1 textured, 2 flat
+static uint32_t fl_reg[32];
+static uint8_t *fl_tex;                 // the texture as in memory, from v0
+static size_t fl_texlen;
+static uint32_t fl_texva;
+static uint64_t fl_texkey;
+static uint16_t *fl_level0;
+static bg_picture_t fl_pic;
+static uint8_t fl_drawn[320 * 240];
+static int32_t fl_rows[240][4];
+static int fl_y0, fl_y1;                // the rows drawn (fl_drawn is clear elsewhere)
+
+static uint64_t sample_key(uint32_t va, size_t n)
+{
+    uint8_t b[512];
+    if (n > sizeof b) n = sizeof b;
+    return hook_peek(va, b, n) ? sprite_hash(b, n) ^ va : 0;
+}
+
+static bool floor_texture(uint32_t va)
+{
+    uint8_t h[2 + 2 * 12];
+    if (!hook_peek(va, h, 2)) return false;
+    int levels = rd16(h);
+    if (levels < 1 || levels > 12 || !hook_peek(va, h, 2 + 2 * (size_t)levels)) return false;
+    size_t end = 0;
+    for (int m = 0; m < levels; m++) {
+        size_t sz = (size_t)1 << (levels - 1 - m), e = (uint16_t)rd16(h + 2 + 2 * m) + sz * sz * 2;
+        if (e > end) end = e;
+    }
+    uint64_t key = sample_key(va, end) ^ sample_key(va + (uint32_t)end / 2, end / 2) * 3 ^ end;
+    if (va == fl_texva && key == fl_texkey) return true;
+    fl_texkey = 0;
+    uint8_t *t = realloc(fl_tex, end);
+    if (!t) return false;
+    fl_tex = t;
+    if (!hook_peek(va, t, end)) return false;
+    int n = 1 << (levels - 1);
+    uint16_t *px = realloc(fl_level0, (size_t)n * n * 2);
+    if (!px) return false;
+    fl_level0 = px;
+    memcpy(px, t + (uint16_t)rd16(t + 2), (size_t)n * n * 2);
+    fl_pic = (bg_picture_t){ sprite_hash(px, (size_t)n * n * 2), px, n, n, true };
+    fl_texlen = end;
+    fl_texva = va;
+    fl_texkey = key;
+    return true;
+}
+
+static int64_t floor_div(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+static int32_t clamp32(int64_t v) { return v < -0x7fffffff ? -0x7fffffff : v > 0x7fffffff ? 0x7fffffff : (int32_t)v; }
+
+// Where each row of the polygon is in the texture, and which pixels came
+// out as the game's own sums say; the number that did, -1 if it can't tell.
+static int floor_map(const uint16_t *out, const uint8_t *a, const uint8_t *b, int y0, int y1)
+{
+    uint32_t cam = game.floor_vars[1], obj = fl_reg[27];
+    int first = (int)game.floor_vars[2];
+    if (!floor_texture(fl_reg[2]) || y0 < first) return -1;
+    int levels = rd16(fl_tex), flags = (int16_t)fl_reg[13];
+    uint8_t o[4];
+    if (!hook_peek(obj + 8, o, 4)) return -1;
+    int64_t cx = (int32_t)(peek32(cam + 4) + (uint32_t)rd16(o)), cy = (int32_t)(peek32(cam) + (uint32_t)rd16(o + 2));
+    static uint8_t tab[20 * 240];
+    if (!hook_peek(fl_reg[3] + 20 * (uint32_t)(y0 - first), tab, 20 * (size_t)(y1 - y0 + 1))) return -1;
+    int64_t origin_u = 0, origin_v = 0, tile = (int64_t)fl_pic.width << 16;
+    int good = 0;
+    for (int y = y1; y >= y0; y--) {    // from the bottom, where it's nearest
+        const uint8_t *e = tab + 20 * (y - y0);
+        int64_t u = ((int64_t)(int32_t)le32(e) << 2) - (cx << 16), v = ((int64_t)(int32_t)le32(e + 4) << 2) + (cy << 16);
+        int64_t du = (int32_t)le32(e + 8), dv = (int32_t)le32(e + 12), t;
+        if (flags & 1) { t = u; u = -v; v = t; t = du; du = -dv; dv = t; }
+        if (flags & 2) { u = -u; v = -v; du = -du; dv = -dv; }
+        if (y == y1) {                  // counted from a whole texture near the bottom row's middle
+            origin_u = floor_div(u + 160 * du, tile) * tile;
+            origin_v = floor_div(v + 160 * dv, tile) * tile;
+        }
+        int64_t ru = u - origin_u, rv = v - origin_v;
+        if (ru != clamp32(ru) || rv != clamp32(rv)) continue;
+        fl_rows[y][0] = (int32_t)ru; fl_rows[y][1] = clamp32(du);
+        fl_rows[y][2] = (int32_t)rv; fl_rows[y][3] = clamp32(dv);
+        uint32_t m = le32(e + 16);
+        if (m >= (uint32_t)levels) m = (uint32_t)levels - 1;
+        int sz = 1 << (levels - 1 - (int)m);
+        const uint8_t *lv = fl_tex + (uint16_t)rd16(fl_tex + 2 + 2 * m);
+        if (lv + 2 * (size_t)sz * sz > fl_tex + fl_texlen) return -1;
+        int xl = rd16(a + 4 + 2 * y), xr = rd16(b + 4 + 2 * y);
+        for (int x = xl < 0 ? 0 : xl; x <= xr && x < 320; x++) {
+            int c = (int)((u + x * du) >> (m + 16)) & (sz - 1), r = (int)((v + x * dv) >> (m + 16)) & (sz - 1);
+            const uint8_t *q = lv + 2 * (r * sz + c);
+            if (out[y * 320 + x] == (uint16_t)(q[0] | q[1] << 8)) { fl_drawn[y * 320 + x] = 1; good++; }
+        }
+    }
+    return good;
+}
+
+static int flat_map(const uint16_t *out, const uint8_t *a, const uint8_t *b, int y0, int y1, uint16_t colour)
+{
+    int good = 0;
+    for (int y = y0; y <= y1; y++) {
+        int xl = rd16(a + 4 + 2 * y), xr = rd16(b + 4 + 2 * y);
+        for (int x = xl < 0 ? 0 : xl; x <= xr && x < 320; x++)
+            if (out[y * 320 + x] == colour) { fl_drawn[y * 320 + x] = 1; good++; }
+    }
+    return good;
+}
+
+static void on_floor(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)link; (void)user;
+    if (fl_off) return;
+    if (!fl_checked) {
+        uint32_t op;
+        if (!hook_peek(game.floor + 16, &op, 4)) return;
+        if (op != game.floor_op) { fl_off = true; return; }
+        fl_checked = true;
+    }
+    if (pc == game.floor || pc == game.floor_flat) {
+        fl_buffer = draw_buffer();
+        fl_kind = pc == game.floor ? 1 : 2;
+        for (int i = 0; i < 32; i++) fl_reg[i] = (uint32_t)c->r[i];
+        return;
+    }
+    if (fl_buffer < 0) return;      // returned: the polygon is there
+    static uint16_t px[320 * 240];
+    floor_draw_t d;
+    memset(&d, 0, sizeof d);
+    d.pixels = px;
+    d.buffer = fl_buffer;
+    d.drawn = fl_drawn;
+    fl_buffer = -1;
+    memset(fl_drawn + fl_y0 * 320, 0, (size_t)(fl_y1 - fl_y0) * 320);
+    fl_y0 = fl_y1 = 0;
+    uint32_t spans = game.floor_vars[0], obj = fl_reg[27];
+    static uint8_t a[4 + 2 * 240], b[4 + 2 * 240];
+    if (!hook_peek(spans, a, sizeof a) || !hook_peek(spans + 0x400, b, sizeof b)) return;
+    int y0 = rd16(a), y1 = rd16(a + 2);
+    if (y0 != rd16(b) || y1 != rd16(b + 2) || y0 >= y1 || y0 < 0 || y0 >= 240) return;
+    if (y1 > 239) y1 = 239;
+    // only its rows of the picture: there are dozens of pieces a frame
+    uint32_t fb = (d.buffer ? 0x80058000u : 0x80030000u) + 640 * (uint32_t)y0;
+    if (!hook_peek(fb, px + 320 * y0, 640 * (size_t)(y1 - y0 + 1))) return;
+    fl_y0 = y0; fl_y1 = y1 + 1;
+    int good;
+    if (fl_kind == 1) {
+        for (int y = 0; y < 240; y++) fl_rows[y][0] = INT32_MIN;
+        good = floor_map(px, a, b, y0, y1);
+        d.textured = true;
+        d.tex = fl_pic;
+        d.rows = &fl_rows[0][0];
+    } else {
+        uint8_t col[2];
+        if (!hook_peek(obj + 2, col, 2)) return;
+        d.colour = (uint16_t)((col[0] | col[1] << 8) & 0x7fff);
+        good = flat_map(px, a, b, y0, y1, d.colour);
+    }
+    if (good <= 0) return;
+    d.y0 = fl_y0; d.y1 = fl_y1;
+    d.x0 = 320; d.x1 = 0;
+    static int16_t left[240], right[240];
+    for (int y = y0; y <= y1; y++) {
+        int xl = rd16(a + 4 + 2 * y), xr = rd16(b + 4 + 2 * y);
+        left[y] = (int16_t)xl; right[y] = (int16_t)xr;
+        if (xl > xr) continue;
+        if (xl < d.x0) d.x0 = xl < 0 ? 0 : xl;
+        if (xr + 1 > d.x1) d.x1 = xr + 1 > 320 ? 320 : xr + 1;
+    }
+    d.left = left; d.right = right;
+    for (int i = 0; i < nfl; i++) fl_watchers[i](&d);
+}
+
+bool floors_watch(floor_watch_fn fn)
+{
+    if (!game.floor || nfl == MAX_WATCH) return false;
+    fl_watchers[nfl++] = fn;
+    if (!fl_hooked)
+        fl_hooked = hook_add(game.floor, on_floor, NULL) && hook_add(game.floor_flat, on_floor, NULL) && hook_add(game.floor_ret, on_floor, NULL);
+    return fl_hooked;
+}
+
 bool backdrops_watch(backdrop_watch_fn fn)
 {
     if (!game.backdrop || nbd == MAX_WATCH) return false;
@@ -641,12 +843,13 @@ static void capture(const sprite_draw_t *d)
             d->x, d->y, d->sx, d->sy, d->mirrored, d->upside_down, d->mode, d->buffer, d->va);
 }
 
-// backdrop_<hash>.bin: int16 width and rows, then the pixels
-static void save_backdrop(uint64_t h, const uint16_t *px, int width, int rows)
+// backdrop_<hash>.bin (tile_ for a floor's texture): int16 width and rows,
+// then the pixels
+static void save_backdrop(uint64_t h, const uint16_t *px, int width, int rows, bool tiled)
 {
     if (!first_sight(h)) return;
     char path[1100];
-    snprintf(path, sizeof path, "%s/backdrop_%016llx.bin", dir, (unsigned long long)h);
+    snprintf(path, sizeof path, "%s/%s_%016llx.bin", dir, tiled ? "tile" : "backdrop", (unsigned long long)h);
     FILE *f = fopen(path, "wb");
     if (!f) return;
     int16_t hd[2] = { (int16_t)width, (int16_t)rows };
@@ -655,10 +858,15 @@ static void save_backdrop(uint64_t h, const uint16_t *px, int width, int rows)
     fclose(f);
 }
 
-static void capture_backdrop(const backdrop_draw_t *d) { save_backdrop(d->hash, d->pixels, d->width, d->rows); }
+static void capture_backdrop(const backdrop_draw_t *d) { save_backdrop(d->hash, d->pixels, d->width, d->rows, false); }
 static void capture_bgframe(const bgframe_draw_t *d)
 {
-    for (int i = 0; i < d->npics; i++) save_backdrop(d->pic[i].hash, d->pic[i].pixels, d->pic[i].width, d->pic[i].rows);
+    for (int i = 0; i < d->npics; i++) save_backdrop(d->pic[i].hash, d->pic[i].pixels, d->pic[i].width, d->pic[i].rows, d->pic[i].tiled);
+}
+
+static void capture_floor(const floor_draw_t *d)
+{
+    if (d->textured) save_backdrop(d->tex.hash, d->tex.pixels, d->tex.width, d->tex.rows, true);
 }
 
 static void close_draws(void) { if (draws) fclose(draws); }
@@ -677,6 +885,7 @@ void sprites_debug_init(void)
     sprites_watch(capture);
     backdrops_watch(capture_backdrop);
     bgframes_watch(capture_bgframe);
+    floors_watch(capture_floor);
 }
 
 // A palette block on the disk: 256 bytes on a 256-byte boundary, colour 0
@@ -719,7 +928,7 @@ int sprites_extract(const char *out)
                 for (int y = 0; y < r; y++)
                     for (int x = 0; x < w; x++) px[y * w + x] = (uint16_t)rd16(buf + o + ((size_t)y * (w + 4) + x) * 2);
                 uint64_t h = sprite_hash(px, (size_t)w * r * 2);
-                save_backdrop(h, px, w, r);
+                save_backdrop(h, px, w, r, false);
                 fprintf(idx, "backdrop %llx %016llx %d %d\n", (unsigned long long)(base + o), (unsigned long long)h, w, r);
                 nbd++;
                 o += (size_t)(w + 4) * r * 2 - 2;

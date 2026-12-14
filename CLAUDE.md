@@ -38,8 +38,8 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
 | Translated code: dispatcher, maps | `rec.c/h` |
 | The translator (MIPS to C), used at run time | `recomp.c/h` (`tools/recomp.py` is the original) |
 | Read-only hooks on jumps into chosen game addresses (for an HD renderer's display list), call counting | `hooks.c/h` |
-| What the sprite blitter and the backdrop blitter draw (`KI2_SPRITES`), their formats, `--extract-sprites` (every sprite and scrolling backdrop on the disk image); the stage-video decoder (profile `bgvideo`): which pictures each frame is pieced from, pixel by pixel; `tools/sprites.py` makes PNGs of sprites | `sprites.c/h` |
-| HD sprites and backdrops: per-framebuffer draw lists, erasing the drawn sprites, the GL side that redraws them from a pack, backdrops and stage-video pictures under them where the picture still shows them, each pixel from where a source map says (`video.hd_sprites`); `tools/upscale.py` makes packs on the player's machine | `hd.c/h`, `hd_gl.c` |
+| What the sprite blitter and the backdrop blitter draw (`KI2_SPRITES`), their formats, `--extract-sprites` (every sprite and scrolling backdrop on the disk image); the stage-video decoder (profile `bgvideo`): which pictures each frame is pieced from, pixel by pixel; the floor's polygons (profile `floor`): texture, where each row is in it, spans; `tools/sprites.py` makes PNGs of sprites | `sprites.c/h` |
+| HD sprites and backdrops: per-framebuffer draw lists, erasing the drawn sprites, the GL side that redraws them from a pack, backdrops and stage-video pictures under them where the picture still shows them, each pixel from where a source map says, and floor polygons with straight edges fitted to their spans (`video.hd_sprites`); `tools/upscale.py` makes packs on the player's machine | `hd.c/h`, `hd_gl.c` |
 | Contract between program and translated code | `rec_abi.h`, `rec_gen.h` |
 | First-run build and cache | `rec_build.c/h`; `rec_none.c` = no linked-in code |
 | Save states, rewind, run-ahead | `state.c/h` |
@@ -269,7 +269,7 @@ switches to game version V after N frames (must equal a fresh start).
 `KI2_CALLS=FILE` writes every call target with its count, most called first, at exit
 (both for finding the games' draw routines).
 `KI2_SPRITES=DIR` writes every call of the sprite blitter (profile `blit`) to `DIR/draws.txt`
-and each sprite and palette it draws to `DIR`, and each picture the backdrop blitter (profile `backdrop`) or a stage video (profile `bgvideo`) draws from;
+and each sprite and palette it draws to `DIR`, and each picture the backdrop blitter (profile `backdrop`), a stage video (profile `bgvideo`) or the floor (profile `floor`, `tile_<hash>.bin`) draws from;
 `tools/sprites.py DIR` makes PNGs of the sprites.
 They are the game's art (never commit them).
 `KI2_HD=PACK` draws HD sprites from a pack anywhere (`video.hd_sprites` uses `hd/<game>/`);

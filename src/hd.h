@@ -29,11 +29,22 @@ typedef struct {
 } hd_item_t;
 
 // A picture to draw where the mask holds its layer, from the place the
-// source map gives (backdrops, and the pictures stage videos are made of).
+// source map gives (backdrops, and the pictures stage videos are made of);
+// or a piece of the floor, a texture from where its rows say or a colour,
+// drawn there and then with straight edges where the mask holds any layer.
+#define HD_MAX_LAYERS 128
+enum { HD_PICTURE, HD_FLOOR, HD_FLAT };
 typedef struct {
-    uint64_t hash;
+    uint64_t hash;              // the art (0 for HD_FLAT)
     int width, rows;
     int layer;                  // 1, 2, ...
+    int x0, y0, x1, y1;         // around its pixels
+    int kind;
+    // floor: 240 x 6: where each row is in the texture (sprites.h,
+    // floor_draw_t), then its edges at the middle of the row, in 16.16
+    // picture pixels (none: [4] INT32_MIN)
+    const int32_t *rows_at;
+    uint16_t colour;            // HD_FLAT: BGR555
 } hd_backdrop_t;
 
 // Start watching, with the art in pack_dir. False if the game's blitter
@@ -50,7 +61,7 @@ void hd_vblank(int buffer);     // mem.c: the picture of this buffer was taken
 // loading it if it can. Returns the number of items. Also the backdrops
 // drawn, a mask (320x240) of where the picture still shows each (its layer,
 // 0 none) and a source map (320x240 x 2) of where in it each pixel is from:
-// x in half pixels (odd: between two), y.
+// x in half pixels (odd: between two), y; a floor's, from its rows.
 int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h),
                uint8_t *bd_mask, int16_t *bd_src, hd_backdrop_t *bds, int *nbd);

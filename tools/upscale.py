@@ -20,9 +20,10 @@ by how far they are from these). Glow sprites are left out for now. The
 stages' scrolling backdrops (found on the disk, or seen in the captures) go
 to PACK/bg_<hash>.png, upscaled 4x (--backdrop-model, default
 realesrgan-x4plus: they are photographic), and so do the pictures the
-stages' background videos are pieced together from (about 7 a stage), which
-the program saves to PACK/todo when it first shows a stage without them: run
-this again (--backgrounds-only is quick) after playing to add those.
+stages' background videos are pieced together from (about 7 a stage), and
+the textures of the floors, which the program saves to PACK/todo when it
+first shows a stage without them: run this again (--backgrounds-only is
+quick) after playing to add those.
 
 The upscaler: --upscaler names a realesrgan-ncnn-vulkan program (Real-ESRGAN,
 runs on the GPU, --model default realesrgan-x4plus-anime); without it, a
@@ -231,21 +232,26 @@ def backdrops(dirs, pack, upscaler, model):
     program saves to PACK/todo when it first shows a video without their art:
     backdrop_<hash>.bin, int16 width and rows, then 15-bit pixels; to
     PACK/bg_<hash>.png, 4x. Backdrops wrap round sideways, so the upscaler
-    sees them wrapped; a video's picture (screen-sized) has edges."""
+    sees them wrapped; a video's picture (screen-sized) has edges. Floors'
+    textures (tile_<hash>.bin, saved the same way) repeat both ways."""
     todo = {}
     for d in dirs:
         if not os.path.isdir(d):
             continue
         for name in os.listdir(d):
-            if name.startswith('backdrop_') and not os.path.exists(os.path.join(pack, 'bg_' + name[9:-4] + '.png')):
-                todo[name[9:-4]] = os.path.join(d, name)
+            kind, _, h = name[:-4].partition('_')
+            if kind in ('backdrop', 'tile') and name.endswith('.bin') and not os.path.exists(os.path.join(pack, 'bg_%s.png' % h)):
+                todo[h] = (os.path.join(d, name), kind == 'tile')
     pad = 32
-    for i, (h, path) in enumerate(sorted(todo.items())):
+    for i, (h, (path, tiled)) in enumerate(sorted(todo.items())):
         raw = open(path, 'rb').read()
         w, rows = struct.unpack_from('<2h', raw)
         c = np.frombuffer(raw, '<u2', w * rows, 4).reshape(rows, w).astype(np.uint32)
         rgb = np.dstack([(c & 31) * 255 // 31, (c >> 5 & 31) * 255 // 31, (c >> 10 & 31) * 255 // 31]).astype(np.uint8)
-        if w > 320:
+        py = pad if tiled else 0
+        if tiled:
+            padded = np.pad(rgb, ((pad, pad), (pad, pad), (0, 0)), mode='wrap')
+        elif w > 320:
             padded = np.concatenate([rgb[:, -pad:], rgb, rgb[:, :pad]], axis=1)
         else:
             padded = np.pad(rgb, ((0, 0), (pad, pad), (0, 0)), mode='edge')
@@ -254,11 +260,11 @@ def backdrops(dirs, pack, upscaler, model):
                 big = ai_upscale(upscaler, model, {'b': padded}, tmp)['b']
         else:
             big = resize(padded, (padded.shape[1] * 4, padded.shape[0] * 4))
-        big = big[:, pad * 4:(pad + w) * 4]
+        big = big[py * 4:(py + rows) * 4, pad * 4:(pad + w) * 4]
         Image.fromarray(big).save(os.path.join(pack, 'bg_%s.png' % h), compress_level=6)
         if os.path.dirname(path) == os.path.join(pack, 'todo'):
             os.remove(path)
-        print('backdrop %d/%d %s: %dx%d' % (i + 1, len(todo), h, w, rows))
+        print('%s %d/%d %s: %dx%d' % ('floor' if tiled else 'backdrop', i + 1, len(todo), h, w, rows))
 
 
 def main():

@@ -42,6 +42,8 @@ const game_t game_ki2 = {
     .backdrop = 0x8801e8f8, .backdrop_op = 0x04a1000d,
     .bgvideo = 0x8802d4c0, .bgvideo_op = 0x241b0310, .bgvideo_ret = 0x880151d0,
     .bgvideo_vars = { 0x88618000, 0x887ff5c0, 0x8803d170 }, .bgvideo_format = BGVIDEO_RUNS,
+    .floor = 0x8801dda4, .floor_op = 0x24845000, .floor_flat = 0x8801dfc4, .floor_ret = 0x8801cfb4,
+    .floor_vars = { 0x887d5000, 0x887feb38, 121 },
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited

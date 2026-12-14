@@ -87,6 +87,12 @@ typedef struct {
     // eighths of the way on.
     uint32_t bgvideo, bgvideo_op, bgvideo_ret, bgvideo_vars[3];
     int bgvideo_format;
+    // The routines that draw the floor a polygon at a time (sprites.c):
+    // filled with a texture tiled over the ground in perspective (floor;
+    // floor_op is the instruction 16 bytes in) or with a colour
+    // (floor_flat), where both return to, and their variables (sprites.c
+    // says which).
+    uint32_t floor, floor_op, floor_flat, floor_ret, floor_vars[3];
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.
