@@ -38,6 +38,7 @@ const game_t game_ki2 = {
     .vars = 0x7f0000, .vars_len = 0x10000,
     // found by recording which code wrote each pixel of a fight frame (v1.4)
     .blit = 0x88017bc8, .blit_op = 0x0003cc02, .blit_palette = 0x90000,
+    .glow_tables = 0x88030dcc, .glow_select = 0x887f56bc,
     .blit_dest = 0x37d18, .blit_dest_ptr = true,
     .backdrop = 0x8801e8f8, .backdrop_op = 0x04a1000d,
     .bgvideo = 0x8802d4c0, .bgvideo_op = 0x241b0310, .bgvideo_ret = 0x880151d0,

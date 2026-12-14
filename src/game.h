@@ -75,6 +75,9 @@ typedef struct {
     // framebuffer it draws into, a pointer to it, or (!blit_dest_ptr) a byte
     // whose bit 0 picks the one at 0x58000. blit 0 = not known.
     uint32_t blit, blit_op, blit_palette, blit_dest;
+    // Glow sprites' colours (sprites.c): a word list of 32-colour tables,
+    // and the bytes that pick one and how far back in it to start.
+    uint32_t glow_tables, glow_select;
     bool blit_dest_ptr;
     // The backdrop blitter (sprites.c): copies rows of a wide 15-bit picture
     // to the screen, scrolled; backdrop_op is the instruction 16 bytes in.

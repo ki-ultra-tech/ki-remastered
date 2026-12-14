@@ -317,6 +317,18 @@ and Pillow, and for real detail an AI upscaler,
     ultracombo --game ki1 --extract-sprites sprites-ki1
     python3 tools/upscale.py sprites-ki1 hd/ki1 --upscaler PATH/realesrgan-ncnn-vulkan
 
+The upscaler can also run model files from
+[OpenModelDB](https://openmodeldb.info) with PyTorch (`pip install torch
+spandrel`, the engine chaiNNer uses). Its 4x-UltraSharp gives the
+backgrounds more texture and keeps the scoreboard's digits readable, while
+Real-ESRGAN's anime model draws the fighters cleanest, so they can be mixed:
+
+    python3 tools/upscale.py sprites-ki1 hd/ki1 --upscaler PATH/realesrgan-ncnn-vulkan \
+        --backdrop-model PATH/4x-UltraSharp.pth --text-model PATH/4x-UltraSharp.pth
+
+To remake part of a pack with another model, delete those PNGs and run it
+again.
+
 The pack goes in `hd/ki1` or `hd/ki2` beside the program (in the data
 folder), and `hd_sprites = yes` in the `[video]` section turns it on. Each
 sprite keeps the game's colours as they change (fades, flashes, costumes).
@@ -329,10 +341,11 @@ and running the upscaler again adds them (`--backgrounds-only` does just
 that, in a minute or so). A few stages' animated skies are drawn as before.
 The shaded floors of Killer Instinct's other stages become smooth gradients.
 
-Shadows cast on those are redrawn with smooth edges, and see-through
-sprites are drawn half over what is under them, as the game does. Glows
-are still drawn as before, and anything whose art hasn't loaded yet shows
-the original until it has. It doesn't apply while a shader preset is on.
+Shadows cast on those are redrawn with smooth edges, see-through sprites
+are drawn half over what is under them, and glowing ones (fire, sparks,
+Cinder) are added to it, in the colours the game picks for them, all as
+the game does. Anything whose art hasn't loaded yet shows the original
+until it has. It doesn't apply while a shader preset is on.
 `--only-captured` with `--capture DIR` (folders recorded with
 `KI2_SPRITES=DIR`) limits the pack to the characters seen in a recording,
 for a quick test.

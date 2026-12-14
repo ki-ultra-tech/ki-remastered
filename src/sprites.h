@@ -9,15 +9,15 @@
 // the bottom row up: a length byte that counts itself, then the row's data.
 // Rows are skipped by their length bytes, so a sprite's size is known from
 // its header and rows alone. Two kinds of row data:
-// - plain (drawing modes 0x00-0x50 and 0x90): runs of [flags][skip][count]
+// - plain (drawing modes 0x00-0x50 and 0x90-0xb0): runs of [flags][skip][count]
 //   [count bytes], each byte a palette offset (an even number, colour =
 //   palette[byte / 2]). Flags bits 1-2 and 4-5 blend the run's first and
 //   last pixel with what is under them (1/4, 1/2, 3/4 of the sprite's
 //   colour): edge smoothing.
-// - glow (modes 0x60-0xb0, added to what is under them): a skip byte, then
+// - glow (modes 0x60-0x80, added to what is under them): a skip byte, then
 //   codes colour << 3 | (run length - 1) up to a zero byte, which is
-//   followed by the next skip, or the end of the row. The 32 colours come
-//   from a table the game picks elsewhere.
+//   followed by the next skip, or the end of the row. The 32 colours, dark
+//   to bright, come from one of the game's tables (profile glow_tables).
 // Sprites sit whole, 4-byte aligned, on the disk image, so they can be
 // extracted from it (sprites_extract) as well as captured while playing.
 //
@@ -44,7 +44,8 @@ typedef struct {
     int mode;                   // the blitter's s6
     int clip_x0, clip_x1, clip_y0, clip_y1;   // drawn only in [x0, x1) x [y0, y1)
     int buffer;                 // the framebuffer it draws into: 0 at 0x30000, 1 at 0x58000
-    uint16_t palette[128];      // the palette it draws with (BGR555, as the framebuffer)
+    uint16_t palette[128];      // the palette it draws with (BGR555, as the framebuffer);
+                                // glow modes: the 32 colours it adds, the rest 0
 } sprite_draw_t;
 
 typedef void (*sprite_watch_fn)(const sprite_draw_t *d);

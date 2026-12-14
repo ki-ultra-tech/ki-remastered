@@ -21,7 +21,7 @@ import zlib
 
 
 def decode_rle(data):
-    """The glow and fire sprites (modes 0x60-0xb0, added to what is under them):
+    """The glow and fire sprites (modes 0x60-0x80, added to what is under them):
     each row is a skip byte, then codes, colour << 3 | (run length - 1), up to a
     zero, which is followed by the next skip, or the end of the row. Colours index a 32-colour table
     that this tool doesn't capture, so they come out as grey levels."""
@@ -49,7 +49,7 @@ def decode_rle(data):
 
 
 def decode(data):
-    """The plain format (modes 0, shadows 0x30-0x50, translucent 0x90): rows of
+    """The plain format (modes 0, shadows 0x30-0x50, translucent 0x90-0xb0): rows of
     palette offsets (None = transparent) and blends, top row first. A blend is 0
     for a solid pixel, else how much of the sprite's colour the pixel keeps over
     what is under it (0.25, 0.5 or 0.75: the run's first or last pixel, edge
@@ -115,7 +115,7 @@ def main():
             continue
         h = name[7:-4]
         mode = modes[h].most_common(1)[0][0] if modes[h] else 0
-        rle = 0x60 <= mode <= 0xb0
+        rle = 0x60 <= mode <= 0x80
         (ox, oy, w, hh), rows = (decode_rle if rle else decode)(open(os.path.join(src, name), 'rb').read())
         pal_name = pals[h].most_common(1)[0][0] if pals[h] and not rle else None
         pal = None

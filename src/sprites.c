@@ -30,7 +30,7 @@ uint64_t sprite_hash(const void *p, size_t n)
     return h | 1;                   // never 0: 0 marks a free slot
 }
 
-bool sprite_is_glow_mode(int mode) { return (mode & 0xff0) >= 0x60 && (mode & 0xff0) <= 0xb0; }
+bool sprite_is_glow_mode(int mode) { return (mode & 0xff0) >= 0x60 && (mode & 0xff0) <= 0x80; }
 
 static int16_t rd16(const uint8_t *p) { return (int16_t)(p[0] | p[1] << 8); }
 
@@ -130,6 +130,17 @@ static void on_blit(uint32_t pc, bool link, const cpu_t *c, void *user)
     }
     if (!hook_peek(va, buf, n)) return;
     if (!hook_peek(0x88000000u + game.blit_palette, d.palette, sizeof d.palette)) return;
+    d.mode = (int32_t)c->r[22];
+    if (sprite_is_glow_mode(d.mode)) {
+        // its colours: table select[0], starting (select[1] & 0x3e) / 2
+        // colours before it (the blitter clears select[1] after)
+        uint8_t sel[2];
+        uint32_t t = 0;
+        memset(d.palette, 0, sizeof d.palette);
+        if (game.glow_tables && hook_peek(game.glow_select, sel, 2) &&
+            hook_peek(game.glow_tables + 4u * sel[0], &t, 4) && t >= 0x88000000u && t < 0x88800000u)
+            hook_peek(t - (sel[1] & 0x3eu), d.palette, 64);
+    }
     d.va = va;
     d.data = buf;
     d.size = (uint32_t)n;
@@ -142,7 +153,6 @@ static void on_blit(uint32_t pc, bool link, const cpu_t *c, void *user)
     d.y_adjust = (int32_t)c->r[4];
     d.mirrored = (int32_t)c->r[12] < 0;
     d.upside_down = (int32_t)c->r[18] < 0;
-    d.mode = (int32_t)c->r[22];
     d.clip_x0 = (int32_t)c->r[26]; d.clip_x1 = (int32_t)c->r[27];
     d.clip_y0 = (int32_t)c->r[28]; d.clip_y1 = (int32_t)c->r[30];
     d.buffer = draw_buffer();

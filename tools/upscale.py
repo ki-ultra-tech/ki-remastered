@@ -2,8 +2,9 @@
 """Build an HD sprite pack from the game's own sprites, on this machine.
 
     tools/upscale.py SPRITES PACK [--capture DIR]... [--scale N]
-                     [--upscaler PATH] [--model NAME] [--only-captured] [--limit N]
-                     [--backgrounds-only]
+                     [--upscaler PATH] [--model NAME] [--backdrop-model NAME]
+                     [--text-model NAME] [--text-height N]
+                     [--only-captured] [--limit N] [--backgrounds-only]
 
 SPRITES is what `ultracombo --game ki1|ki2 --extract-sprites SPRITES` wrote:
 every sprite and palette on the disk image. --capture adds folders written
@@ -16,19 +17,31 @@ Each sprite is drawn at its own size with that palette, upscaled N times
 (default 4; its outline too, for clean edges), and written to PACK/<hash>.png, with the palette it was drawn
 with in PACK/<hash>.pal (the game recolours sprites as it goes: fades,
 flashes, costumes; the renderer applies the game's colours to the HD art
-by how far they are from these). Glow sprites are left out for now. The
+by how far they are from these). Glow sprites (fire, sparks: added to what
+is under them) are drawn in grey, dark to bright by their colour numbers,
+and the renderer looks up the colours the game picks by brightness. The
 stages' scrolling backdrops (found on the disk, or seen in the captures) go
 to PACK/bg_<hash>.png, upscaled 4x (--backdrop-model, default
 realesrgan-x4plus: they are photographic), and so do the pictures the
 stages' background videos are pieced together from (about 7 a stage), and
 the textures of the floors, which the program saves to PACK/todo when it
 first shows a stage without them: run this again (--backgrounds-only is
-quick) after playing to add those.
+quick) after playing to add those. They are kept in PACK/src afterwards, so
+a pack can be remade with another model: delete the PNGs to remake and run
+this again.
 
 The upscaler: --upscaler names a realesrgan-ncnn-vulkan program (Real-ESRGAN,
 runs on the GPU, --model default realesrgan-x4plus-anime); without it, a
 plain Lanczos resize stands in, which tests the pipeline but adds no detail.
-Factors above 4 run the AI at 4x and resize the rest.
+Or --model (and --backdrop-model) names a model file (.pth, .safetensors),
+such as the ones on OpenModelDB (4x-UltraSharp, 4x-NMKD-Superscale), run
+with PyTorch and spandrel (pip install torch spandrel), the library
+chaiNNer uses, on the GPU where there is one. --text-model is used instead
+for sprites at most --text-height (24) pixels tall: the scoreboard's digits
+and names, which models made for drawn art tend to garble. Compared on a
+fight: realesrgan-x4plus-anime draws the fighters cleanest, 4x-UltraSharp
+the backgrounds and the scoreboard. Factors above 4 run the AI at 4x and
+resize the rest.
 
 Needs numpy and Pillow (pip install numpy pillow). The pack is the game's
 art, remade: keep it on this machine, never commit or share it.
@@ -158,6 +171,22 @@ def choose_palettes(order, pals_on_disk, use, sprites_dir, pal_files):
     return choice
 
 
+GLOW = 'glow'   # the palette of glow sprites: 32 greys, by colour number
+GLOW_PAL = struct.pack('<128H', *([i * 0x421 for i in range(32)] + [0] * 96))
+
+
+def render_glow(data):
+    """A glow sprite in grey (colour number n: n * 255 / 31), as render()."""
+    (_, _, w, h), rows = sp.decode_rle(data)
+    img = np.zeros((h, w, 4), np.uint8)
+    for y, (px, _) in enumerate(rows):
+        for x, v in enumerate(px):
+            if v is not None:
+                img[y, x, :3] = (v // 8) * 255 // 31
+                img[y, x, 3] = 255
+    return img, np.full((h, w), 255, np.uint8)
+
+
 def render(data, pal):
     """RGBA at the sprite's own size, the right way up (alpha: where it
     draws), and how opaque each pixel is (the edge-smoothing blends)."""
@@ -208,8 +237,59 @@ def finish_alpha(a):
     return (a * 255 + 0.5).astype(np.uint8)
 
 
+MODEL_FILES = ('.pth', '.pt', '.safetensors', '.ckpt')
+
+
+def is_model_file(model):
+    return model.lower().endswith(MODEL_FILES)
+
+
+_models = {}
+
+
+def run_tiled(m, x, tile=192, pad=16):
+    """The model over x (1, 3, h, w) in overlapping tiles, to bound the
+    memory it takes on big pictures."""
+    _, _, h, w = x.shape
+    s = m.scale
+    if h <= tile + pad and w <= tile + pad:
+        return m(x)
+    y = x.new_zeros((1, 3, h * s, w * s))
+    for ty in range(0, h, tile):
+        for tx in range(0, w, tile):
+            y0, x0 = max(ty - pad, 0), max(tx - pad, 0)
+            ey, ex = min(ty + tile, h), min(tx + tile, w)
+            part = m(x[:, :, y0:min(ey + pad, h), x0:min(ex + pad, w)])
+            y[:, :, ty * s:ey * s, tx * s:ex * s] = part[:, :, (ty - y0) * s:(ey - y0) * s, (tx - x0) * s:(ex - x0) * s]
+    return y
+
+
+def torch_upscale(path, inputs):
+    """Run a model file (any that spandrel loads) over the pictures, on the
+    GPU if there is one; returns name -> array at 4x."""
+    import torch
+    import spandrel
+    if path not in _models:
+        dev = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
+        m = spandrel.ModelLoader().load_from_file(path)
+        m.to(dev).eval()
+        _models[path] = (m, dev)
+    m, dev = _models[path]
+    out = {}
+    with torch.no_grad():
+        for name, arr in inputs.items():
+            h, w = arr.shape[:2]
+            x = torch.from_numpy(np.ascontiguousarray(arr)).to(dev).permute(2, 0, 1)[None].float() / 255
+            o = (run_tiled(m, x)[0].clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
+            out[name] = o if o.shape[:2] == (h * 4, w * 4) else resize(o, (w * 4, h * 4))
+    return out
+
+
 def ai_upscale(upscaler, model, inputs, tmp):
-    """Run Real-ESRGAN over a folder of PNGs at 4x; returns name -> array."""
+    """Run the AI over the pictures at 4x; returns name -> array."""
+    if is_model_file(model):
+        return torch_upscale(model, inputs)
+    src, dst = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
     src, dst = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
     os.makedirs(src, exist_ok=True)
     os.makedirs(dst, exist_ok=True)
@@ -255,7 +335,7 @@ def backdrops(dirs, pack, upscaler, model):
             padded = np.concatenate([rgb[:, -pad:], rgb, rgb[:, :pad]], axis=1)
         else:
             padded = np.pad(rgb, ((0, 0), (pad, pad), (0, 0)), mode='edge')
-        if upscaler:
+        if upscaler or is_model_file(model):
             with tempfile.TemporaryDirectory() as tmp:
                 big = ai_upscale(upscaler, model, {'b': padded}, tmp)['b']
         else:
@@ -263,7 +343,8 @@ def backdrops(dirs, pack, upscaler, model):
         big = big[py * 4:(py + rows) * 4, pad * 4:(pad + w) * 4]
         Image.fromarray(big).save(os.path.join(pack, 'bg_%s.png' % h), compress_level=6)
         if os.path.dirname(path) == os.path.join(pack, 'todo'):
-            os.remove(path)
+            os.makedirs(os.path.join(pack, 'src'), exist_ok=True)
+            os.replace(path, os.path.join(pack, 'src', os.path.basename(path)))
         print('%s %d/%d %s: %dx%d' % ('floor' if tiled else 'backdrop', i + 1, len(todo), h, w, rows))
 
 
@@ -276,6 +357,8 @@ def main():
     ap.add_argument('--upscaler')
     ap.add_argument('--model', default='realesrgan-x4plus-anime')
     ap.add_argument('--backdrop-model', default='realesrgan-x4plus', help='for the backdrops (photographic)')
+    ap.add_argument('--text-model', help='for sprites at most --text-height pixels tall (the scoreboard)')
+    ap.add_argument('--text-height', type=int, default=24)
     ap.add_argument('--only-captured', action='store_true', help='only sprites in the banks of sprites seen drawn')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--batch', type=int, default=200)
@@ -283,7 +366,7 @@ def main():
     a = ap.parse_args()
 
     os.makedirs(a.pack, exist_ok=True)
-    backdrops([a.sprites] + a.capture + [os.path.join(a.pack, 'todo')], a.pack, a.upscaler, a.backdrop_model)
+    backdrops([a.sprites] + a.capture + [os.path.join(a.pack, d) for d in ('todo', 'src')], a.pack, a.upscaler, a.backdrop_model)
     if a.backgrounds_only:
         return
     order, pals_on_disk = read_index(a.sprites)
@@ -293,7 +376,9 @@ def main():
     choice = choose_palettes(order, pals_on_disk, use, a.sprites, pal_files)
     todo, seen = [], set()
     for off, h, glow in order:
-        if glow or h in seen or h not in choice:
+        if glow:
+            choice[h] = GLOW
+        if h in seen or h not in choice:
             continue
         seen.add(h)
         todo.append(h)
@@ -307,12 +392,17 @@ def main():
     if a.limit:
         todo = todo[:a.limit]
     todo = [h for h in todo if not os.path.exists(os.path.join(a.pack, h + '.png'))]
-    print('%d sprites to upscale %dx with %s' % (len(todo), a.scale, a.upscaler or 'Lanczos (no AI)'))
+    ai = a.upscaler or is_model_file(a.model)
+
+    def model_of(h):
+        small = a.text_model and choice[h] != GLOW and sizes[h][1] <= a.text_height * a.scale
+        return a.text_model if small else a.model
+    print('%d sprites to upscale %dx with %s' % (len(todo), a.scale, a.model if ai else 'Lanczos (no AI)'))
 
     pal_cache = {}
     def palette(ph):
         if ph not in pal_cache:
-            raw = open(pal_files[ph], 'rb').read()
+            raw = GLOW_PAL if ph == GLOW else open(pal_files[ph], 'rb').read()
             pal_cache[ph] = (raw, np.array([sp.rgb555(c) for c in struct.unpack('<128H', raw)], np.uint8))
         return pal_cache[ph]
 
@@ -322,15 +412,18 @@ def main():
         rgb_in, alpha_in, opacity_in, sizes = {}, {}, {}, {}
         for h in batch:
             data = open(os.path.join(a.sprites, 'sprite_%s.bin' % h), 'rb').read()
-            img, opacity = render(data, palette(choice[h])[1])
+            img, opacity = render_glow(data) if choice[h] == GLOW else render(data, palette(choice[h])[1])
             rgb_in[h], alpha_in[h], opacity_in[h] = bleed(img), img[..., 3], opacity
             sizes[h] = (img.shape[1] * a.scale, img.shape[0] * a.scale)
-        if a.upscaler:
+        if ai:
             # the outline goes through the upscaler too: edges that follow the art
-            jobs = dict(rgb_in)
-            jobs.update({h + '_a': np.dstack([alpha_in[h]] * 3) for h in batch})
-            with tempfile.TemporaryDirectory() as tmp:
-                done_ai = ai_upscale(a.upscaler, a.model, jobs, tmp)
+            done_ai = {}
+            for model in {model_of(h) for h in batch}:
+                hs = [h for h in batch if model_of(h) == model]
+                jobs = {h: rgb_in[h] for h in hs}
+                jobs.update({h + '_a': np.dstack([alpha_in[h]] * 3) for h in hs})
+                with tempfile.TemporaryDirectory() as tmp:
+                    done_ai.update(ai_upscale(a.upscaler, model, jobs, tmp))
             up = {h: done_ai[h] if a.scale == 4 else resize(done_ai[h], sizes[h]) for h in batch}
             cover = {h: done_ai[h + '_a'][..., 1] if a.scale == 4 else resize(done_ai[h + '_a'][..., 1], sizes[h]) for h in batch}
         else:

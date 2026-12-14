@@ -23,7 +23,7 @@ typedef struct {
     uint64_t hash;
     uint16_t palette[128];
     float x0, y0, x1, y1;
-    bool mirrored, plain, translucent;
+    bool mirrored, plain, translucent, glow;
     int clip_x0, clip_y0, clip_x1, clip_y1;
     int rx, ry, rw, rh;             // the snapshot rectangle
     uint32_t under, after;          // where its pixels are in the pool; after: NONE until taken
@@ -78,10 +78,26 @@ static void make_index(const sprite_draw_t *d)
     }
     if (indices[i].hash) return;
     int w = d->w, h = d->h;
+    bool glow = sprite_is_glow_mode(d->mode);
     uint8_t *px = malloc((size_t)w * h);
     memset(px, 255, (size_t)w * h);
     const uint8_t *p = d->data + 8;
-    for (int y = h - 1; y >= 0; y--) {              // rows are stored bottom first
+    for (int y = h - 1; glow && y >= 0; y--) {   // glow rows (sprites.h)
+        const uint8_t *end = p + p[0];
+        p++;
+        int x = 0;
+        while (p < end) {
+            x += *p++;
+            for (; p < end && *p; p++) {
+                for (int k = 0; k <= (*p & 7); k++)
+                    if (x + k >= 0 && x + k < w) px[y * w + x + k] = *p >> 3;
+                x += (*p & 7) + 1;
+            }
+            p++;                                    // the zero
+        }
+        p = end;
+    }
+    for (int y = h - 1; !glow && y >= 0; y--) {  // rows are stored bottom first
         const uint8_t *end = p + p[0];
         p++;
         int x = 0;
@@ -170,10 +186,12 @@ static void on_draw(const sprite_draw_t *s)
     d->hash = s->hash;
     memcpy(d->palette, s->palette, sizeof d->palette);
     d->mirrored = s->mirrored;
-    // plain sprites, and see-through ones (mode 0x90: half the sprite's
-    // colour and half what is under it), drawn the same way
-    d->translucent = (s->mode & 0xff0) == 0x90;
-    d->plain = ((s->mode & 0xff0) == 0 || d->translucent) && !s->upside_down;
+    // plain sprites, see-through ones (modes 0x90-0xb0: half the sprite's
+    // colour and half what is under it) and glowing ones (added to what is
+    // under it, where the profile knows their colours), drawn the same way
+    d->translucent = (s->mode & 0xff0) >= 0x90 && (s->mode & 0xff0) <= 0xb0;
+    d->glow = sprite_is_glow_mode(s->mode) && game.glow_tables;
+    d->plain = ((s->mode & 0xff0) == 0 || d->translucent || d->glow) && !s->upside_down;
     d->darkens = (s->mode & 0xff0) >= 0x30 && (s->mode & 0xff0) <= 0x50;
     // where the blitter puts it: the origin less the scaled origin offset;
     // rows are drawn upwards from the bottom one
@@ -522,6 +540,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         it->x0 = d->x0; it->y0 = d->y0; it->x1 = d->x1; it->y1 = d->y1;
         it->mirrored = d->mirrored;
         it->translucent = d->translucent;
+        it->glow = d->glow;
         it->clip_x0 = d->clip_x0; it->clip_y0 = d->clip_y0; it->clip_x1 = d->clip_x1; it->clip_y1 = d->clip_y1;
         it->order = i + 1;
         memcpy(it->palette, d->palette, sizeof it->palette);
