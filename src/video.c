@@ -3,11 +3,13 @@
 // nothing links against libGL directly.
 #include "video.h"
 #include "config.h"
+#include "fx.h"
 #include "gl_funcs.h"
 #include "hd.h"
 #include "shaders.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static SDL_Window *win;
 static bool use_gl, hd_frame;
@@ -260,8 +262,16 @@ static void gl_present(const uint32_t *game, const uint32_t *overlay, int filter
     if (filter < 0 || filter >= NFILTERS) filter = FILTER_SHARP;
     // HD sprites: the picture without them, then them on top
     static uint32_t hd_pic[320 * 240];
+    bool fx = hd_frame && fx_on() && fx_gl_init();
+    hd_gl_layer_shadows(!(fx && cfg.soft_shadows));     // soft shadows: the effects draw them
     bool hd = hd_frame && hd_enabled() && hd_gl_init() && hd_gl_prepare(hd_pic);
-    if (hd) game = hd_pic;
+    if (fx && !hd) memcpy(hd_pic, game, sizeof hd_pic);
+    // glow and soft shadows: they may take the game's shadows out of it
+    if (fx) fx = fx_gl_prepare(hd_pic);
+    if (hd || fx) game = hd_pic;
+    p_glViewport(v.x, h - v.y - v.h, v.w, v.h);         // the effects draw offscreen first
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    p_glEnableVertexAttribArray(0);
     p_glActiveTexture(GL_TEXTURE0);
     p_glBindTexture(GL_TEXTURE_2D, tex_game);
     if (last_filter < 0) {      // every filter does its own interpolation from bilinear taps
@@ -275,8 +285,11 @@ static void gl_present(const uint32_t *game, const uint32_t *overlay, int filter
     p_glUniform2f(p_glGetUniformLocation(prog[filter], "dst"), (GLfloat)v.w, (GLfloat)v.h);
     p_glDisable(GL_BLEND);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    if (hd) {
-        hd_gl_draw();
+    if (hd) hd_gl_draw_layers();
+    if (fx) fx_gl_ground();         // soft shadows on the stage, under the sprites
+    if (hd) hd_gl_draw_sprites();
+    if (fx) fx_gl_over();           // the glow
+    if (hd || fx) {
         p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
         p_glEnableVertexAttribArray(0);
     }

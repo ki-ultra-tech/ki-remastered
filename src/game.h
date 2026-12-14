@@ -132,6 +132,9 @@ typedef struct {
     // Or with a texture, half a triangle at a time (sprites.c), the same two
     // ways (tex, tex_rev); tex_op is the instruction both have 16 bytes in.
     uint32_t tex, tex_rev, tex_op;
+    // The scoreboard's rows at the top of the picture: the effects (fx.h)
+    // take no glow from what is drawn only there.
+    int hud_rows;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

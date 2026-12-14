@@ -59,6 +59,7 @@ const game_t game_ki1 = {
                     0x8808f2c4, 0x8808f2cc, 0x8803bfac, 0x8808f280, 0x88040dc8 },
     .shade = 0x8801c740, .shade_rev = 0x8801c820, .shade_op = 0x0014ad03,
     .tex = 0x8801b9ac, .tex_rev = 0x8801baec, .tex_op = 0x240700ef,
+    .hud_rows = 32,
 
     // found by changing the difficulty in the game's operator menu (both versions)
     .adj_data = 0x1a00, .adj_len = 512, .adj_difficulty = 0x1a18,

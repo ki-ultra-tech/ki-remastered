@@ -32,7 +32,7 @@ static art_t *arts;
 static SDL_mutex *mu;
 static SDL_cond *cv;
 static int queue[QN], qhead, qtail;
-static bool ready_gl, wait_load, stats;
+static bool ready_gl, wait_load, stats, layer_shadows = true;
 static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
@@ -574,6 +574,7 @@ bool hd_gl_prepare(uint32_t *picture)
         p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_LUMINANCE, GL_UNSIGNED_BYTE, bd_mask);
         p_glBindTexture(GL_TEXTURE_2D, tex_dark);
+        if (!layer_shadows) memset(bd_dark, 0, sizeof bd_dark);    // the effects darken them
         p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_LUMINANCE, GL_UNSIGNED_BYTE, bd_dark);
         p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         static uint8_t src[320 * 240][4];
@@ -706,11 +707,14 @@ static void draw_text(const hd_item_t *it, const art_t *a)
     }
 }
 
-void hd_gl_draw(void)
+void hd_gl_draw_layers(void)
 {
-    if (!ready_gl) return;
-    if (nbd) draw_backdrops();
-    if (!nitems) return;
+    if (ready_gl && nbd) draw_backdrops();
+}
+
+void hd_gl_draw_sprites(void)
+{
+    if (!ready_gl || !nitems) return;
     p_glUseProgram(prog);
     p_glActiveTexture(GL_TEXTURE2);
     p_glBindTexture(GL_TEXTURE_2D, tex_cover);
@@ -753,6 +757,14 @@ void hd_gl_draw(void)
     p_glDisableVertexAttribArray(1);
     p_glActiveTexture(GL_TEXTURE0);
 }
+
+void hd_gl_draw(void)
+{
+    hd_gl_draw_layers();
+    hd_gl_draw_sprites();
+}
+
+void hd_gl_layer_shadows(bool on) { layer_shadows = on; }
 
 bool hd_gl_shot(const char *path, int w, int h)
 {

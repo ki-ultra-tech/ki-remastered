@@ -220,6 +220,7 @@ static uint64_t *chain_at(uint64_t hash, bool add)
 
 static void chain_load(void)
 {
+    if (!*pack) return;
     char path[1200];
     snprintf(path, sizeof path, "%s/movies.txt", pack);
     FILE *f = fopen(path, "r");
@@ -233,7 +234,7 @@ static void chain_load(void)
 
 static void chain_learn(uint64_t from, uint64_t to)
 {
-    uint64_t *n = from && from != to ? chain_at(from, true) : NULL;
+    uint64_t *n = from && from != to && *pack ? chain_at(from, true) : NULL;
     if (!n || *n == to) return;
     *n = to;
     if (!chain_file) {
@@ -492,6 +493,7 @@ static void on_backdrop(const backdrop_draw_t *s)
    shown, for tools/upscale.py. */
 static void want_art(const bg_picture_t *pic)
 {
+    if (!*pack) return;                 // watching for the effects only
     enum { SEEN = 256 };
     static uint64_t seen[SEEN];
     static int nseen;
@@ -688,7 +690,11 @@ void hd_vblank(int b)
 
 bool hd_init(const char *pack_dir)
 {
-    if (on || !pack_dir || !*pack_dir) return on;
+    if (!pack_dir) return on;
+    if (on) {                       // watching for the effects: the art too now
+        if (!*pack && *pack_dir) { snprintf(pack, sizeof pack, "%s", pack_dir); chain_load(); }
+        return on;
+    }
     snprintf(pack, sizeof pack, "%s", pack_dir);
     list_t *all[3] = { &lists[0], &lists[1], &shown };
     for (int i = 0; i < 3; i++) {
@@ -707,11 +713,12 @@ bool hd_init(const char *pack_dir)
     if (on) floors_watch(on_floor_piece);
     if (on) glyphs_watch(on_glyph);
     if (on) darkens_watch(on_darken);
-    if (on) fprintf(stderr, "hd: sprites from %s\n", pack);
+    if (on && *pack) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }
 
-bool hd_enabled(void) { return on; }
+bool hd_enabled(void) { return on && *pack; }
+bool hd_watching(void) { return on; }
 const char *hd_pack_dir(void) { return pack; }
 
 static uint32_t xrgb(uint16_t p)
@@ -845,3 +852,22 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
     }
     return m;
 }
+
+int hd_draws(hd_draw_t *out, int max)
+{
+    int n = 0;
+    for (int i = 0; on && i < shown.n && n < max; i++) {
+        const draw_t *d = &shown.d[i];
+        if (d->after == NONE || d->text) continue;
+        hd_draw_t *o = &out[n++];
+        o->hash = d->hash;
+        o->glow = d->glow; o->darkens = d->darkens; o->translucent = d->translucent;
+        o->x0 = d->x0; o->y0 = d->y0; o->x1 = d->x1; o->y1 = d->y1;
+        o->rx = d->rx; o->ry = d->ry; o->rw = d->rw; o->rh = d->rh;
+        o->under = &shown.pool[d->under];
+        o->after = &shown.pool[d->after];
+    }
+    return n;
+}
+
+int hd_darkening(uint16_t under, uint16_t after) { return darkening(under & 0x7fff, after & 0x7fff); }

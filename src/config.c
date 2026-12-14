@@ -28,6 +28,7 @@ static const char *const p2_health_names[] = { "full", "last_bar", "low", 0 };
 static const char *const blood_names[] = { "none", "low", "medium", "high", 0 };
 static const char *const blood_colour_names[] = { "red", "white", 0 };
 static const char *const filter_names[] = { "sharp", "smooth", "scanlines", "crt", 0 };
+static const char *const effect_names[] = { "off", "subtle", "strong", 0 };
 
 static const char *const button_names[NBUTTONS] = {
     "high_quick", "high_medium", "high_fierce", "low_quick", "low_medium", "low_fierce",
@@ -96,6 +97,9 @@ static void build_table(void)
         "sharp (crisp pixels), smooth (sharpened bicubic), scanlines, crt (scanlines, mask, curvature)", filter_names);
     add("video", "hd_sprites", T_BOOL, &cfg.hd_sprites, "no",
         "draw the sprites from an HD pack made on this PC (hd/ki1 or hd/ki2 here; see tools/upscale.py)", 0);
+    add("video", "glow", T_ENUM, &cfg.glow, "off",
+        "off (as the arcade), subtle, strong: a soft glow round fireballs, flames, ice and hit flashes", effect_names);
+    add("video", "soft_shadows", T_BOOL, &cfg.soft_shadows, "no", "the fighters' shadows with soft edges", 0);
     add("video", "pacing", T_ENUM, &cfg.pacing, "auto",
         "audio: original 58.96 Hz timed by the sound card; vsync: tear-free, one frame per refresh on"
         " ~60 Hz displays (smooth, game runs 1.7% fast), timed by the clock on others; auto: vsync on ~60 Hz displays, else audio",

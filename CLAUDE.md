@@ -40,6 +40,7 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
 | Read-only hooks on jumps into chosen game addresses (for an HD renderer's display list), call counting | `hooks.c/h` |
 | What the sprite blitter and the backdrop blitter draw (`KI2_SPRITES`), their formats, `--extract-sprites` (every sprite and scrolling backdrop on the disk image); the stage-video decoder (profile `bgvideo`): which pictures each frame is pieced from, pixel by pixel; the floor's polygons (profile `floor`): texture, where each row is in it, spans; or its shaded triangles (profile `shade`); the colours of glow sprites (profile `glow_tables`); `tools/sprites.py` makes PNGs of sprites | `sprites.c/h` |
 | HD sprites and backdrops: per-framebuffer draw lists, erasing the drawn sprites, the GL side that redraws them from a pack, backdrops and stage-video pictures under them where the picture still shows them, each pixel from where a source map says, and floor polygons (textured, flat or shaded) with straight edges fitted to their spans, shadows over them as a smoothed darkness map (`video.hd_sprites`); `tools/upscale.py` makes packs on the player's machine | `hd.c/h`, `hd_gl.c` |
+| Glow and soft shadows over the picture, from the HD renderer's draw lists (which draws glow, which are shadows): a bloom round glows, the fighters' shadows blurred (`video.glow`, `video.soft_shadows`); see docs/glow-and-soft-shadows.md | `fx.c/h`, `fx_gl.c` |
 | Contract between program and translated code | `rec_abi.h`, `rec_gen.h` |
 | First-run build and cache | `rec_build.c/h`; `rec_none.c` = no linked-in code |
 | Save states, rewind, run-ahead | `state.c/h` |
@@ -276,6 +277,8 @@ They are the game's art (never commit them).
 `KI2_HD_SHOT=F1,F2,...` in headless runs writes `hd_<F>.png` at 3840x2160 (offscreen GL) and `frame_<F>.ppm`;
 `KI2_HD_WAIT=1` loads all art at once instead of on the worker thread, `KI2_HD_BUDGET_MB` the GPU memory for art (1024),
 `KI2_HD_STATS=1` prints how many sprites and backdrops were drawn in HD every 120 presented frames.
+With glow or soft shadows on (`video.glow`, `video.soft_shadows`), `KI2_HD_SHOT` includes them,
+and `KI2_FX_DEBUG=1` lists each presented frame's glow draws.
 The emulation never reads anything of the HD code: the regression hash is the same with it on.
 Packs, extracted sprites and HD screenshots are the game's art: never commit them.
 `KI2_VIRTUAL_PADS="Name,Name,?Name"` attaches SDL virtual gamepads at startup, in that order

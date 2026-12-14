@@ -45,6 +45,7 @@ const game_t game_ki2 = {
     .bgvideo_vars = { 0x88618000, 0x887ff5c0, 0x8803d170 }, .bgvideo_format = BGVIDEO_RUNS,
     .floor = 0x8801dda4, .floor_op = 0x24845000, .floor_flat = 0x8801dfc4, .floor_ret = 0x8801cfb4,
     .floor_vars = { 0x887d5000, 0x887feb38, 121 },
+    .hud_rows = 32,                     // the clock glows: rows 0-31
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited
