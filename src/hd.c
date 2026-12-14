@@ -735,6 +735,16 @@ static int darkening(uint16_t u, uint16_t a)
     return (int)((1 - f) * 255 + 0.5);
 }
 
+// Each colour at most a step apart.
+static bool near555(uint16_t a, uint16_t b)
+{
+    for (int c = 0; c < 15; c += 5) {
+        int d = (a >> c & 31) - (b >> c & 31);
+        if (d < -1 || d > 1) return false;
+    }
+    return true;
+}
+
 int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                bool (*ready)(uint64_t, const uint8_t *, int, int),
                uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd)
@@ -809,7 +819,13 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         bds[i].rows_at = bds[i].kind != HD_PICTURE ? &shown.rows[i][0][0] : NULL;
         bds[i].ramp_at = bds[i].kind == HD_SHADE ? shown.ramp[i] : NULL;
     }
-    for (int p = 0; p < 320 * 240; p++) bd_mask[p] = *nbd && k[p] == shown.bd[p] ? shown.bd_layer[p] : 0;
+    // (a picture's pixels may come out a step brighter or darker: the
+    // desert's sky shimmers)
+    for (int p = 0; p < 320 * 240; p++) {
+        int L = shown.bd_layer[p];
+        bool same = k[p] == shown.bd[p] || (L && bds[L - 1].kind == HD_PICTURE && near555(k[p], shown.bd[p]));
+        bd_mask[p] = *nbd && same ? (uint8_t)L : 0;
+    }
     memcpy(bd_src, shown.bd_src, 320 * 240 * 4);
     int m = 0;
     for (int i = 0; i < n && m < max; i++) {

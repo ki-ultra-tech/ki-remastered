@@ -116,6 +116,9 @@ typedef struct {
     // bios' clouds): its address and the instruction 16 bytes in, and the
     // picture.
     uint32_t piccheck, piccheck_op, piccheck_src;
+    // a stage drawn in layers (sprites.c): a sky, a scrolling picture of
+    // walls with a rim the sky shows over; KI1's canyon and the like
+    uint32_t layers, layers_op, layers_sky, layers_ret, layers_vars[2];
     // The routines that draw the floor a polygon at a time (sprites.c):
     // filled with a texture tiled over the ground in perspective (floor;
     // floor_op is the instruction 16 bytes in) or with a colour
@@ -126,6 +129,9 @@ typedef struct {
     // at a time (sprites.c), rightwards (shade) and leftwards (shade_rev);
     // shade_op is the instruction both have 0x98 bytes in.
     uint32_t shade, shade_rev, shade_op;
+    // Or with a texture, half a triangle at a time (sprites.c), the same two
+    // ways (tex, tex_rev); tex_op is the instruction both have 16 bytes in.
+    uint32_t tex, tex_rev, tex_op;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.
