@@ -98,8 +98,8 @@ debug switch. Read it before changing anything below the frontend.
   why, British spelling in prose.
 - Read `git status` and add files by name. The working folder holds builds
   that contain game code, so never `git add -A` or `git add .`.
-- Never commit an email address you don't want published; GitHub's
-  noreply address works.
+- Commit under your own GitHub identity. Never commit an email address you
+  don't want published; GitHub's noreply address works.
 - The maintainer reviews and merges. Coding agents open drafts and never
   merge.
 

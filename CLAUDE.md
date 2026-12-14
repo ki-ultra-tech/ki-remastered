@@ -31,8 +31,10 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
   `make packages`.
 - Never `git add -A` / `git add .`: the working folder holds builds with game
   code and test output. Add files by name and read `git status` first.
-- Commit as `thefixinhixon <132857351+thefixinhixon@users.noreply.github.com>`
-  (set in the repo's git config). Never commit a personal email.
+- The project's coding agents and the maintainer's own work commit as
+  `thefixinhixon <132857351+thefixinhixon@users.noreply.github.com>` (set in
+  the repo's git config). Outside contributors commit under their own GitHub
+  identity. Never commit a personal email; GitHub's noreply address works.
 - The project is KI Remastered; the programs it builds are still named
   UltraCombo and UltraCombo 2. Use "Killer Instinct" only to say what they
   play, never spelled out in a product's name. It is a trademark.
