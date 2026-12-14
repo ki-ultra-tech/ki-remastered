@@ -53,8 +53,8 @@ typedef void (*sprite_watch_fn)(const sprite_draw_t *d);
 // A backdrop: one of the stage's wide 15-bit pictures, whose rows are
 // copied to the screen scrolled sideways (wrapping round) for parallax. In
 // memory and on the disk a picture starts with int16 stride (width + 4) and
-// rows, and two zeros, read as if they were its first pixels; row r column
-// c is the pixel at stride * r + c.
+// rows, and two zeros; row r column c is the pixel at stride * r + 4 + c
+// (the blitter reads 8 bytes on from a row's start).
 typedef struct {
     uint32_t va;                // the picture (its header)
     uint64_t hash;              // of its pixels: width x rows, as read

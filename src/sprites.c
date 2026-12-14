@@ -204,11 +204,12 @@ bool backdrop_check(const uint8_t *p, size_t n, int *width, int *rows)
     return true;
 }
 
-// Reads a picture's pixels as the game does (width of every stride).
+// Reads a picture's pixels as the game does (width of every stride, after
+// the header's 4 words).
 static bool read_backdrop(uint32_t va, int width, int rows, uint16_t *px)
 {
     for (int y = 0; y < rows; y++)
-        if (!hook_peek(va + (uint32_t)(y * (width + 4) * 2), px + y * width, (size_t)width * 2)) return false;
+        if (!hook_peek(va + 8 + (uint32_t)(y * (width + 4) * 2), px + y * width, (size_t)width * 2)) return false;
     return true;
 }
 
@@ -219,7 +220,7 @@ static uint64_t sample_hash(uint32_t va, int width, int rows)
     uint64_t h = sprite_hash(&va, 4) ^ (uint64_t)width << 32 ^ (uint64_t)rows << 48;
     static uint16_t line[4100];
     for (int y = 0; y < rows; y += 15) {
-        if (!hook_peek(va + (uint32_t)(y * (width + 4) * 2), line, (size_t)width * 2)) return 0;
+        if (!hook_peek(va + 8 + (uint32_t)(y * (width + 4) * 2), line, (size_t)width * 2)) return 0;
         h = h * 31 + sprite_hash(line, (size_t)width * 2);
     }
     return h | 1;
@@ -1034,7 +1035,7 @@ int sprites_extract(const char *out)
             int w, r;
             if (backdrop_check(buf + o, n - o, &w, &r)) {
                 for (int y = 0; y < r; y++)
-                    for (int x = 0; x < w; x++) px[y * w + x] = (uint16_t)rd16(buf + o + ((size_t)y * (w + 4) + x) * 2);
+                    for (int x = 0; x < w; x++) px[y * w + x] = (uint16_t)rd16(buf + o + ((size_t)y * (w + 4) + 4 + x) * 2);
                 uint64_t h = sprite_hash(px, (size_t)w * r * 2);
                 save_backdrop(h, px, w, r, false);
                 fprintf(idx, "backdrop %llx %016llx %d %d\n", (unsigned long long)(base + o), (unsigned long long)h, w, r);
