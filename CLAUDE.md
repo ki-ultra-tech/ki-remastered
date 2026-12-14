@@ -6,6 +6,9 @@ Linux and Windows: **UltraCombo** (Killer Instinct) and **UltraCombo 2**
 C, with the hardware around it emulated. Players supply their own game files.
 README.md is the user manual; this file is for working on the code.
 
+The house rules for everyone who changes this repo, coding agents included,
+are in @AGENTS.md. Every feature is documented in `docs/<feature-name>.md`.
+
 ## Hard rules: game data and game code
 
 The game's ROMs, disk image and code are copyrighted. This repo is public.
