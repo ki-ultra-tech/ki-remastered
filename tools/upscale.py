@@ -287,7 +287,19 @@ def torch_upscale(path, inputs):
             x = torch.from_numpy(np.ascontiguousarray(arr)).to(dev).permute(2, 0, 1)[None].float() / 255
             o = (run_tiled(m, x)[0].clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
             out[name] = o if o.shape[:2] == (h * 4, w * 4) else resize(o, (w * 4, h * 4))
+            # every picture is another size, and the GPU's allocator keeps a
+            # block of each: let them go, or it grows past the machine's memory
+            if len(out) % 16 == 0:
+                free_gpu_cache(torch, dev)
+    free_gpu_cache(torch, dev)
     return out
+
+
+def free_gpu_cache(torch, dev):
+    if dev == 'mps':
+        torch.mps.empty_cache()
+    elif dev == 'cuda':
+        torch.cuda.empty_cache()
 
 
 def ai_upscale(upscaler, model, inputs, tmp):
