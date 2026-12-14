@@ -274,6 +274,7 @@ static uint16_t *vf_px[BGFRAME_PICS];
 static bg_picture_t vf_pics[BGFRAME_PICS];
 static int vf_npics;
 static uint64_t vf_key;
+static int16_t vf_rowlen[BGFRAME_PICS][256];   // KI2's views: pixels in each row
 
 // Where each pixel of the frame came from
 static uint8_t vf_pic_of[320 * 240];
@@ -329,7 +330,7 @@ static int blocks_frame(const uint16_t *out, uint32_t hdr, const uint8_t *h, int
 
 static int blocks_map(const uint16_t *out, int pos)
 {
-    uint32_t vars = game.bgvideo_vars, hdr = vf_reg[23];     // s7
+    uint32_t vars = game.bgvideo_vars[0], hdr = vf_reg[23];  // s7
     uint8_t h[256];
     if (!hook_peek(hdr, h, sizeof h)) return -1;
     int count = (int)be32(h + 8);
@@ -363,7 +364,7 @@ static int blocks_map(const uint16_t *out, int pos)
 
 static int blocks_frame(const uint16_t *out, uint32_t hdr, const uint8_t *h, int pos)
 {
-    uint32_t vars = game.bgvideo_vars;
+    uint32_t vars = game.bgvideo_vars[0];
     int i = pos >> 3, p = pos & 7;
     if (i >= (int)be32(h + 8)) return -1;
     uint32_t f = peek32(vars + 8 + 4 * (uint32_t)i);
@@ -408,6 +409,148 @@ static int blocks_frame(const uint16_t *out, uint32_t hdr, const uint8_t *h, int
     return good;
 }
 
+/* KI2's videos (BGVIDEO_RUNS). The variables: [0] tables: at 0 where each
+   frame's runs are, at 0x200 its shifts, at 0x400 the pictures (camera
+   views, then a sky); [1] the decoder's own (at 4 a count of frames, which
+   scrolls the sky); [2] bytes: the first frame of each view. A view: 240
+   rows, each an int16 (bytes to the next row) and its pixels, up to 320
+   from the left. The sky: 8 bytes, then 320 pixels a row. Frame i, between
+   view A and the next, B: each two rows share a line of runs, left to
+   right, a byte b and, if b & 0x40, a second byte c:
+     c < 0, b < 0: move the place in A (b & 0x20: in B) on by
+        (b & 15) << 7 | c & 127 pixels (b & 0x10: back);
+     c < 0, b >= 0: c & 127 | (b & 3) << 7 pixels of sky, scrolled sideways
+        by count * 16 / (110 + row) and smoothed into what is either side;
+     else c pixels (4 without c) from A at b & 63 past the place in it, or
+        (b < 0) from B at (b & 63) - 64; both places move on with the row.
+   Then k1 % 8 = p eighths on, the runs of a line of shifts (a byte of how
+   much, one of how many pixels) take each pixel from max(much * p - 2, 0)
+   >> 2 half pixels to its right, for the first 312; the last 8 are black. */
+static bool runs_pictures(uint32_t tables)
+{
+    uint8_t t[0x440];
+    if (!hook_peek(tables, t, sizeof t)) return false;
+    uint64_t key = sprite_hash(t, sizeof t);
+    for (int k = 0; k < 8; k++) {           // the tables can be alike from stage to stage
+        uint8_t sample[1024];
+        if (hook_peek(le32(t + 0x400 + 4 * k) + 64 * 640, sample, sizeof sample)) key ^= sprite_hash(sample, sizeof sample) * (k + 1);
+    }
+    if (key == vf_key) return true;
+    vf_key = 0;
+    vf_npics = 0;
+    for (int k = 0; k < 8; k++) {           // the views: rows from the left, the rest of each row as its last pixel
+        uint32_t q = le32(t + 0x400 + 4 * k);
+        uint16_t *px = realloc(vf_px[k], 320 * 240 * 2);
+        if (!px) return false;
+        vf_px[k] = px;
+        for (int y = 0; y < 240; y++) {
+            uint8_t h[2];
+            int16_t len;
+            if (!hook_peek(q, h, 2) || (len = (int16_t)(h[0] | h[1] << 8)) < 2 || len > 642) break;
+            int n = (len - 2) / 2;
+            if (n && !hook_peek(q + 2, px + y * 320, (size_t)n * 2)) break;
+            for (int x = n; x < 320; x++) px[y * 320 + x] = n ? px[y * 320 + n - 1] : 0;
+            vf_rowlen[k][y] = (int16_t)n;
+            q += (uint32_t)len;
+            if (y == 239) vf_npics = k + 1;
+        }
+        if (vf_npics != k + 1) break;
+        vf_pics[k] = (bg_picture_t){ sprite_hash(px, 320 * 240 * 2), px, 320, 240 };
+    }
+    if (vf_npics < 2) return false;
+    // the sky, a row more for the end of the last row's scroll; it can be
+    // the last thing in memory, with fewer rows
+    for (int rows = 241; vf_npics == 8 && rows >= 16; rows -= 8)
+        if (read_picture(8, le32(t + 0x420) + 8, 320, rows)) vf_npics = 9;
+    vf_key = key;
+    return true;
+}
+
+static int runs_map(const uint16_t *out, int pos)
+{
+    uint32_t tables = game.bgvideo_vars[0], own = game.bgvideo_vars[1];
+    if (!runs_pictures(tables)) return -1;
+    if (pos > 784) pos = 784;
+    int i = pos >> 3, p = pos & 7, seg = 0;
+    uint8_t first[8];
+    if (!hook_peek(game.bgvideo_vars[2], first, sizeof first)) return -1;
+    while (seg < 7 && first[seg + 1] <= i) seg++;
+    int A = seg, B = seg + 1;
+    if (B >= vf_npics || B > 7) return -1;
+    static uint8_t runs[65536], shifts[16384];
+    uint32_t r0 = peek32(tables + 4 * (uint32_t)i), s0 = peek32(tables + 0x200 + 4 * (uint32_t)i);
+    size_t nr = sizeof runs, ns = sizeof shifts;
+    while (nr > 1024 && !hook_peek(r0, runs, nr)) nr /= 2;
+    while (ns > 1024 && !hook_peek(s0, shifts, ns)) ns /= 2;
+    int sky_count = (int)peek32(own + 4);
+    uint8_t much[16];
+    for (int a = 0; a < 16; a++) {
+        int v = a * p - 2;
+        much[a] = (uint8_t)((v < 0 ? 0 : v) >> 2);
+    }
+    static int16_t stage[328][3];
+    size_t ri = 0, si = 0, r_line = 0, s_line = 0;
+    int good = 0;
+    for (int y = 0; y < 240; y++) {
+        if (y & 1) { ri = r_line; si = s_line; } else { r_line = ri; s_line = si; }
+        for (int x = 0; x < 328; x++) stage[x][0] = -1;
+        int x = 0, ca = 0, cb = 0;
+        while (x < 320) {
+            if (ri + 2 > nr) return -1;
+            int b = (int8_t)runs[ri++], n = 4;
+            if (b & 0x40) {
+                int c = (int8_t)runs[ri++];
+                if (c < 0 && b < 0) {           // move a place
+                    int d = (b & 15) << 7 | (c & 127);
+                    if (b & 0x10) d = -d;
+                    if (b & 0x20) cb += d; else ca += d;
+                    continue;
+                }
+                if (c < 0) {                    // sky
+                    n = (c & 127) | (b & 3) << 7;
+                    int scroll = (int)((uint32_t)sky_count << 4) / (110 + y) % 320;
+                    for (int j = 0; j < n && x + j < 328; j++) {
+                        int o = y * 320 + x + j + scroll;
+                        if (vf_npics == 9 && o >= 0 && o < 320 * vf_pics[8].rows) {
+                            stage[x + j][0] = 8; stage[x + j][1] = (int16_t)(o % 320); stage[x + j][2] = (int16_t)(o / 320);
+                        }
+                    }
+                    // smoothed where it joins: left always, right on some rows
+                    for (int j = x - 2; j < x; j++) if (j >= 0) stage[j][0] = -1;
+                    int s3 = y & 1 ? 2 : 1, e = x + (n & ~3) + 4;
+                    if ((b >> 4) & s3)
+                        for (int j = e - 1; j <= e; j++) if (j >= 0 && j < 328) stage[j][0] = -1;
+                    x += n; ca += n; cb += n;
+                    continue;
+                }
+                n = c;
+            }
+            int k = b < 0 ? B : A, col = b < 0 ? cb + (b & 63) - 64 : ca + (b & 63);
+            for (int j = 0; j < n && x + j < 328; j++) {
+                int16_t *st = stage[x + j];
+                if (col + j >= 0 && col + j < vf_rowlen[k][y]) { st[0] = (int16_t)k; st[1] = (int16_t)(col + j); st[2] = (int16_t)y; }
+                else st[0] = -1;
+            }
+            x += n; ca += n; cb += n;
+        }
+        // the shifts
+        for (int xo = 0, left = 312; left > 0;) {
+            if (si + 2 > ns) return -1;
+            int a = shifts[si], n = shifts[si + 1];
+            si += 2;
+            left -= n;
+            int t = a < 16 ? much[a] : -1, sh = t >> 1, half = t & 1;
+            for (int j = 0; j < n && xo + j < 312; j++) {
+                int X = xo + j, xs = X + sh;
+                if (t < 0 || xs + half >= 320) continue;
+                good += put_pixel(y * 320 + X, out, stage[xs], half ? stage[xs + 1] : NULL);
+            }
+            xo += n;
+        }
+    }
+    return good;
+}
+
 static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
 {
     (void)link; (void)user;
@@ -432,7 +575,7 @@ static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
     memset(vf_pic_of, 0, sizeof vf_pic_of);
     int pos = (int)vf_reg[27];
     if (pos < 0) pos = 0;
-    int n = game.bgvideo_format == BGVIDEO_BLOCKS ? blocks_map(px, pos) : -1;
+    int n = game.bgvideo_format == BGVIDEO_BLOCKS ? blocks_map(px, pos) : game.bgvideo_format == BGVIDEO_RUNS ? runs_map(px, pos) : -1;
     if (n < 0) { memset(vf_pic_of, 0, sizeof vf_pic_of); vf_npics = 0; vf_key = 0; }
     d.npics = vf_npics;
     memcpy(d.pic, vf_pics, sizeof d.pic);

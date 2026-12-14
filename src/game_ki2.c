@@ -41,7 +41,7 @@ const game_t game_ki2 = {
     .blit_dest = 0x37d18, .blit_dest_ptr = true,
     .backdrop = 0x8801e8f8, .backdrop_op = 0x04a1000d,
     .bgvideo = 0x8802d4c0, .bgvideo_op = 0x241b0310, .bgvideo_ret = 0x880151d0,
-    .bgvideo_vars = 0x88618000, .bgvideo_format = BGVIDEO_RUNS,
+    .bgvideo_vars = { 0x88618000, 0x887ff5c0, 0x8803d170 }, .bgvideo_format = BGVIDEO_RUNS,
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited

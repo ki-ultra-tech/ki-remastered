@@ -43,7 +43,7 @@ const game_t game_ki1 = {
     .blit_dest = 0x86200,
     .backdrop = 0x88018c98, .backdrop_op = 0x04a1000d,
     .bgvideo = 0x88030ac0, .bgvideo_op = 0x90636238, .bgvideo_ret = 0x8800ce20,
-    .bgvideo_vars = 0x885b1000, .bgvideo_format = BGVIDEO_BLOCKS,
+    .bgvideo_vars = { 0x885b1000 }, .bgvideo_format = BGVIDEO_BLOCKS,
 
     // found by changing the difficulty in the game's operator menu (both versions)
     .adj_data = 0x1a00, .adj_len = 512, .adj_difficulty = 0x1a18,

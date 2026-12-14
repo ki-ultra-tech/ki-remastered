@@ -82,9 +82,10 @@ typedef struct {
     // The decoder of the stages' background videos (sprites.c), which fills
     // a whole framebuffer: its address, the instruction 16 bytes in, where it
     // returns to, how the videos are made (BGVIDEO_*) and where the
-    // decoder's variables are. It is called with k0 = the framebuffer and
-    // k1 = the position: frame k1 / 8, and k1 % 8 eighths of the way on.
-    uint32_t bgvideo, bgvideo_op, bgvideo_ret, bgvideo_vars;
+    // decoder's variables are (sprites.c says which). It is called with k0 =
+    // the framebuffer and k1 = the position: frame k1 / 8, and k1 % 8
+    // eighths of the way on.
+    uint32_t bgvideo, bgvideo_op, bgvideo_ret, bgvideo_vars[3];
     int bgvideo_format;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first

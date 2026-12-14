@@ -325,7 +325,7 @@ Most stages play their background from a video made of a few pictures of
 the stage. Those can't be found on the disk beforehand: the first time you
 see a stage, its pictures are saved in the pack's `todo` folder, and running
 the upscaler again adds them (`--backgrounds-only` does just that, in a
-minute or so). Killer Instinct 2's videos aren't done yet.
+minute or so). A few stages' animated skies are drawn as before.
 
 Shadows, glows and see-through effects are still drawn as before, as are
 the floors, and anything whose art hasn't loaded yet shows the original
