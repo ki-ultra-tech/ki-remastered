@@ -1,9 +1,10 @@
 # The KI Remastered plan
 
 What the remaster adds to UltraCombo, how it will work and in what order.
-[README.md](README.md) has the short version. This is a plan: the parts
-marked as found or done are in draft pull requests, and the rest is still to
-be built.
+[README.md](README.md) has the short version, and
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to help. This is a plan: the
+parts marked as done or working are in draft pull requests, and the rest is
+still to be built.
 
 ## The goal
 
@@ -122,14 +123,14 @@ From the sprite spike in [#3](https://github.com/x2c/KI-Remastered/pull/3):
 | Phase | Work | Needs game files | Status |
 |---|---|---|---|
 | 0 | Upscaling shaders; check them on real frames | To check | Draft [#1](https://github.com/x2c/KI-Remastered/pull/1) |
-| 1 | macOS: native build, then a packaged app; regression hashes on the Mac | To check | Builds from source; first-launch compilers work with [#2](https://github.com/x2c/KI-Remastered/pull/2) |
-| 2 | Display and sound: CRT beam simulator, variable refresh, resampler | No | Planned |
-| 3 | Find the draw routines: sprites, then backgrounds and floors | Yes | Sprites found, draft [#3](https://github.com/x2c/KI-Remastered/pull/3) |
-| 4 | Display list and HD renderer, sprites first | Yes | Hooks in draft [#2](https://github.com/x2c/KI-Remastered/pull/2) |
-| 5 | Local art pack builder: extract, upscale, review | Yes | Planned |
-| 6 | Backgrounds and floors in the HD renderer and packs | Yes | Planned |
+| 1 | macOS: native build, then a packaged app; regression hashes on the Mac | To check | Builds and runs from source; first-launch compilers work with [#2](https://github.com/x2c/KI-Remastered/pull/2); app still to do (help wanted) |
+| 2 | Display and sound: CRT beam simulator, variable refresh, resampler | No | Help wanted |
+| 3 | Find the draw routines: sprites, then backgrounds and floors | Yes | Done for sprites, backdrops, stage videos, floors and shadows, draft [#3](https://github.com/x2c/KI-Remastered/pull/3) |
+| 4 | Display list and HD renderer, sprites first | Yes | Working, experimental, draft [#3](https://github.com/x2c/KI-Remastered/pull/3) (on the hooks in [#2](https://github.com/x2c/KI-Remastered/pull/2)) |
+| 5 | Local art pack builder: extract, upscale, review | Yes | Extraction from the disk image and upscaling with Real-ESRGAN or OpenModelDB models, draft [#3](https://github.com/x2c/KI-Remastered/pull/3); model choice and review continue |
+| 6 | Backgrounds and floors in the HD renderer and packs | Yes | Working, experimental, draft [#3](https://github.com/x2c/KI-Remastered/pull/3); a few animated skies stay native |
 | 7 | Widescreen, stage by stage | Yes | Planned |
-| Alongside | Online play; music replacement | Partly | Planned |
+| Alongside | Online play; music replacement | Partly | Help wanted |
 
 ## Other improvements
 

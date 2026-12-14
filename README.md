@@ -5,76 +5,131 @@
   </picture>
 </p>
 
-# KI Remastered
+<p align="center">
+  <b>A full 4K remaster of the Killer Instinct arcade games, true to the original.</b><br>
+  Open source and built in the open. Contributions are welcome.
+</p>
 
-A remaster of the Killer Instinct arcade games for the PC, with all-new
-upscaled art and modern improvements, running the arcade games' own code.
+<p align="center">
+  <a href="#the-goal">The goal</a> ·
+  <a href="#where-it-stands">Where it stands</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#contributing">Contributing</a> ·
+  <a href="#setup">Players' manual</a>
+</p>
 
-KI Remastered is built on [UltraCombo](https://github.com/thefixinhixon/UltraCombo)
+## The goal
+
+KI Remastered is building a full 4K remaster of Killer Instinct (1994) and
+Killer Instinct 2 (1996) that stays true to the arcade originals. It is an
+open-source project, and everyone is welcome to help.
+
+**True to the arcade.**
+
+- It runs the arcade games' own code, translated to C for your PC, with the
+  board around it emulated. Gameplay, timing, frame data and sound come from
+  the arcade itself, not from a reimplementation.
+- Every enhancement is an option on top of the authentic default. With them
+  off, the games look and play exactly as the arcade did, boot and attract
+  intros included.
+- The remaster only reads what the game draws and never changes the game,
+  so netplay, save states, rewind and run-ahead behave the same with or
+  without it.
+
+**A full 4K remaster.**
+
+- New art for everything on screen: the fighters and their effects, the
+  HUD, the stage backgrounds and the floors, drawn at your screen's full
+  resolution, up to 4K (2880×2160 for the 4:3 picture, 9× the arcade's
+  320×240).
+- Around the art: a macOS version, display options for modern monitors,
+  cleaner sound, widescreen and easier online play.
+
+**Your files, your machine.** No game files or game art are included, and
+none ever will be. You supply your own copies of the arcade games' files,
+MAME's `kinst` and `kinst2` sets. The game code is built on your machine at
+first launch, and the new art is made there from your own files. Nothing
+made from the games goes into this repository or into a release.
+
+## Where it stands
+
+KI Remastered builds on [UltraCombo](https://github.com/thefixinhixon/UltraCombo)
 by thefixinhixon: native ports for Windows and Linux that already play both
-games.
+games in full.
 
 | | Plays | MAME set | Versions |
 |---|---|---|---|
 | **UltraCombo** | Killer Instinct (1994) | `kinst` | L1.5D (default), L1.4 |
 | **UltraCombo 2** | Killer Instinct 2 (1996) | `kinst2` | L1.4 |
 
-Both are one program. It runs the arcade games' own code, translated to C
-for your PC, with the board around it emulated: the Midway DCS sound board
-and the IDE hard disk. On top come the things a home version needs: shaders
-and CRT looks, rebindable controls and gamepads, save states, rewind,
-run-ahead, training mode and rollback netplay. All of that works today, and
-the remaster builds on it. The program is still called UltraCombo, and so
-are its files and packages. From [Setup](#setup) on, this README is its
-manual.
+Both are one program, which asks which game to play. It emulates the board
+around the games' code (the Midway DCS sound board and the IDE hard disk)
+and adds what a home version needs: shaders and CRT looks, rebindable
+controls and gamepads, save states, rewind, run-ahead, training mode and
+rollback netplay. The program is still called UltraCombo, and so are its
+files and packages.
 
-**No game files and no game art are included, and none ever will be.** You
-need your own copies of the arcade games' files: the ROMs and the hard disk
-image (CHD) of MAME's sets. The new art will be made on your own machine,
-from your own files, the way the program already builds the games' code at
-first launch. Nothing made from the games goes into this repository or into
-a release package.
+The remaster is being built in draft pull requests:
 
-## The remaster
-
-The arcade games draw a 320×240 picture. The goal is to redraw them with
-new art made for today's screens:
-
-- **4K, at 9× the original resolution.** 9 × 240 = 2160, the height of a 4K
-  screen, so each original pixel becomes a 9×9 block of new detail
-  (2880×2160 for the 4:3 picture).
-- **Sprites first:** the fighters, their effects and shadows, and the HUD.
-- **Then backgrounds and floors:** the stages' skies and back layers, and
-  their texture-mapped floors.
-- **The original stays the default.** The new art is an option. Without it
-  the game looks exactly as the arcade did, and anything the new art doesn't
-  cover is drawn from the original pixels, so a pack that is only part done
-  still looks right.
-- **The game plays the same.** The new renderer will only read what the
-  game draws, never change it, so netplay, save states, rewind and run-ahead
-  are unaffected, and two players can play each other with different art.
-
-Around the art come other improvements: a macOS version, display options for
-modern monitors, better sound, widescreen and easier online play.
-
-### Roadmap
-
-| Step | What | Status |
+| Area | What | Status |
 |---|---|---|
-| Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3 smooth the whole picture: the best look until new art exists | Draft, [#1](https://github.com/x2c/KI-Remastered/pull/1) |
-| macOS | A native version for Apple Silicon, then a packaged app | Builds from source with clang and Homebrew SDL2; the game-code compilers work there with [#2](https://github.com/x2c/KI-Remastered/pull/2) |
-| Find what the games draw | The code that draws sprites, backgrounds and floors, and what it is given | Sprites found, draft [#3](https://github.com/x2c/KI-Remastered/pull/3): one routine draws every sprite in both games, in a format now documented. Backgrounds and floors are next |
-| HD renderer | Hooks on those routines list what each frame draws; OpenGL redraws it at the screen's resolution, swapping in new art | Read-only hooks in draft [#2](https://github.com/x2c/KI-Remastered/pull/2); the renderer is next |
-| Art packs | Extract every sprite, then every background and floor, from your disk image, upscale them with an AI model on your own GPU, and review them | Planned |
-| Display | CRT beam simulation for 120 and 240 Hz screens, variable refresh at the arcade's true 58.96 Hz, a better sound resampler | Planned |
-| Widescreen | Drawing past the 4:3 edges, stage by stage | After the HD renderer |
-| Online | Play without port forwarding, replays, spectating | Planned |
+| HD art | Sprites, backgrounds, floors and shadows, extracted from your disk image, upscaled by an AI model on your GPU and redrawn at the screen's resolution | Working and experimental: [#3](https://github.com/x2c/KI-Remastered/pull/3) |
+| Renderer hooks | Read-only hooks that show the renderer what each frame draws, and a translator test | [#2](https://github.com/x2c/KI-Remastered/pull/2) |
+| Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3, for anyone without an art pack | [#1](https://github.com/x2c/KI-Remastered/pull/1) |
+| Documentation | A page for every feature, and the house rules for contributors | [#5](https://github.com/x2c/KI-Remastered/pull/5) |
+| macOS | Builds and runs from source on Apple Silicon; a packaged app is still to do | Help wanted |
+| Display | CRT beam simulation for 120 and 240 Hz screens, variable refresh at the arcade's 58.96 Hz, a better sound resampler | Help wanted |
+| Online | Play without port forwarding, replays, spectating | Help wanted |
+| Widescreen | Drawing past the 4:3 edges, stage by stage | Planned, after HD art |
 | Music | Optional replacement soundtracks that you own | Planned |
 
-[REMASTER.md](REMASTER.md) has the plan in detail: how the HD renderer works,
-what has been found so far, and the rules for art packs. Not planned: frame
-interpolation (it adds lag and invents frames, wrong for a fighting game) and
-moving off OpenGL.
+[REMASTER.md](REMASTER.md) has the plan in detail. Not planned: frame
+interpolation (it adds lag and invents frames, wrong for a fighting game)
+and moving off OpenGL.
+
+## Getting started
+
+There are no KI Remastered releases yet, so build it from source. You need
+a C compiler (gcc or clang), SDL2 and python3:
+
+    git clone https://github.com/x2c/KI-Remastered
+    cd KI-Remastered
+    make
+    ./ultracombo
+
+Put your game files in `run/` first ([Setup](#setup) lists them). The first
+launch of each game takes about a minute while it builds the game's code for
+your machine. [Building](#building) has the details, including Windows.
+
+## Contributing
+
+KI Remastered is a community project. Help of every size is welcome, and
+you don't need to write C to make a difference:
+
+- **Play it and compare it** with the arcade or MAME. Timing, sound, input
+  or anything else that differs is a bug, and accuracy reports matter as
+  much as code.
+- **Test it on your machine:** Windows, Linux, Steam Deck or Mac, your
+  gamepads, your display.
+- **Tune the HD art:** try upscaling models and settings on your own files
+  and share which ones work best. Share the settings, never the art.
+- **Write code:** a packaged macOS app, the display and sound improvements,
+  online play, widescreen. The table above marks where help is wanted.
+- **Improve the docs**, from this README to a page per feature.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up, test and open a
+pull request. The ground rules, in short: no game files or anything made
+from them, emulation stays exact, and every enhancement stays an option.
+
+## Documentation
+
+- **This README:** the project, and from [Setup](#setup) on, the players'
+  manual.
+- **[docs/](docs/):** a page for each feature.
+- **[REMASTER.md](REMASTER.md):** the remaster plan.
+- **[CONTRIBUTING.md](CONTRIBUTING.md):** how to contribute;
+  **[AGENTS.md](AGENTS.md):** the house rules, for people and coding agents.
+- **[CLAUDE.md](CLAUDE.md):** the guide to the code.
 
 ## Setup
 

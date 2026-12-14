@@ -1,14 +1,16 @@
 # KI Remastered
 
-KI Remastered is a fork of UltraCombo (github.com/thefixinhixon/UltraCombo):
-native ports for the Killer Instinct arcade games (C11 + SDL2 + OpenGL), for
+KI Remastered is a fork of UltraCombo (github.com/thefixinhixon/UltraCombo)
+building a full 4K remaster that stays true to the arcade: all-new upscaled
+art (sprites, then backgrounds and floors) and improvements, all as options
+over the original. REMASTER.md is the plan, CONTRIBUTING.md the guide for
+contributors.
+
+Native ports for the Killer Instinct arcade games (C11 + SDL2 + OpenGL), for
 Linux and Windows: **UltraCombo** (Killer Instinct) and **UltraCombo 2**
 (Killer Instinct 2), both in one program that asks which to play. It runs the game's own MIPS code, statically translated to
 C, with the hardware around it emulated. Players supply their own game files.
-The remaster adds all-new upscaled art (4K, 9× the original 320×240: sprites
-first, then backgrounds and floors) and improvements, all as options over
-the original. REMASTER.md is the plan, README.md is the user manual; this
-file is for working on the code.
+README.md is the user manual; this file is for working on the code.
 
 The house rules for everyone who changes this repo, coding agents included,
 are in @AGENTS.md. Every feature is documented in `docs/<feature-name>.md`.
