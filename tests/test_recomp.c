@@ -24,6 +24,7 @@ void ide_devctl(uint32_t v) { (void)v; }
 void sound_data_w(uint16_t v) { (void)v; }
 void sound_reset_w(bool v) { (void)v; }
 bool sound_input_empty(void) { return true; }
+void hd_vblank(int buffer) { (void)buffer; }
 uint64_t machine_frame(void) { return 0; }
 
 /* ---------------------------------------------------------------- */

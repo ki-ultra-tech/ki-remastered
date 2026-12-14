@@ -52,10 +52,13 @@ const game_t game_ki1 = {
     .piccopy_vars = { 0x8808f56e, 0x8808f570, 0x8808f5d0 },
     .glyph = 0x880227b8, .glyph_op = 0xafa30008,
     .piccheck = 0x88029f84, .piccheck_op = 0x8f7bf5d4, .piccheck_src = 0x884a0000,
+    .layers = 0x8800c744, .layers_op = 0x00063a40, .layers_sky = 0x8800c6f4, .layers_ret = 0x8800c70c,
+    .layers_vars = { 0x88034f3c, 0x88600004 },
     .darken = 0x880294d0, .darken_op = 0x000131c0, .shrink = 0x8802a218, .shrink_op = 0x00050c38,
     .glyph_vars = { 0x8808f2da, 0x8808f2d4, 0x8808f27c, 0x8803c139, 0x885a00b4, 0x885a00c4,
                     0x8808f2c4, 0x8808f2cc, 0x8803bfac, 0x8808f280, 0x88040dc8 },
     .shade = 0x8801c740, .shade_rev = 0x8801c820, .shade_op = 0x0014ad03,
+    .tex = 0x8801b9ac, .tex_rev = 0x8801baec, .tex_op = 0x240700ef,
     .hud_rows = 32,
 
     // found by changing the difficulty in the game's operator menu (both versions)

@@ -872,6 +872,114 @@ static void on_piccheck(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
 
+/* A stage drawn in layers (profile layers): KI1's canyon and the like. Its
+   description is at *layers_vars[0] (fp), int16s: at 4 the stride of the
+   walls' picture; at 6, 8, 10 the walls' first row in it, row on the screen
+   and rows; at 12, 14, 16 the same for the rim above them (rows < 0: drawn
+   upwards), where each column is left alone down to its first pixel that
+   isn't 0, which is blended with what's there, and copied from there on; at
+   18, 20 the sky's row and rows, and at 30 whether the sky is stretched 8
+   rows up and 10 down. The sky (an animated picture the game decodes into
+   the framebuffer) is drawn first, returning to layers_sky; then the rim;
+   then the walls, entered at layers with a0 = where the picture is scrolled
+   to, v0 = the framebuffer, v1 = where the screen starts in it (when it
+   shakes), returning to layers_ret. The picture: *layers_vars[1], int16
+   width and rows, 4 bytes, then its pixels. The frame is passed on as a
+   video frame of two pictures, the sky as drawn and the walls, where the
+   framebuffer shows them. */
+static uint16_t ly_sky[320 * 240], *ly_pic;
+static uint64_t ly_sky_hash, ly_pic_hash;
+static uint32_t ly_pic_at, ly_a0;
+static int ly_sky_y0, ly_sky_rows, ly_sky_buffer = -1, ly_w, ly_rows;
+
+static bool ly_desc(const cpu_t *c, int16_t *v, int *buffer, int *shake)
+{
+    uint32_t op, fp, fb = (uint32_t)c->r[2] & 0x1fffffff;
+    if (!hook_peek(game.layers + 16, &op, 4) || op != game.layers_op) return false;
+    if (!hook_peek(game.layers_vars[0], &fp, 4) || !hook_peek(fp, v, 16 * 2)) return false;
+    if (fb != 0x30000 && fb != 0x58000) return false;
+    int32_t d = (int32_t)(((uint32_t)c->r[3] & 0x1fffffff) - fb);
+    if (d % 640) return false;
+    *buffer = fb == 0x58000; *shake = d / 640;
+    return true;
+}
+
+static void on_layers(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)link; (void)user;
+    int16_t v[16];
+    int buffer, shake;
+    if (!ly_desc(c, v, &buffer, &shake)) return;
+    if (pc == game.layers_sky) {                // the sky as drawn
+        static uint16_t px[320 * 240];
+        ly_sky_buffer = -1;
+        int y0 = v[9] - (v[15] ? 8 : 0), rows = v[10] + (v[15] ? 18 : 0);
+        if (rows <= 0 || y0 + shake < 0 || y0 + shake + rows > 240) return;
+        if (!hook_peek(0x80000000u | (buffer ? 0x58000 : 0x30000), px, sizeof px)) return;
+        memcpy(ly_sky, px + (y0 + shake) * 320, (size_t)rows * 640);
+        ly_sky_y0 = y0; ly_sky_rows = rows; ly_sky_buffer = buffer;
+        ly_sky_hash = sprite_hash(ly_sky, (size_t)rows * 640);
+        return;
+    }
+    if (pc == game.layers) { ly_a0 = (uint32_t)c->r[4]; return; }
+    // returned: the walls are there
+    uint32_t at = peek32(game.layers_vars[1]);
+    int16_t hd[2];
+    if (!hook_peek(at, hd, 4) || hd[0] < 320 || hd[0] > 1024 || hd[1] <= 0 || hd[1] > 512 || v[2] != hd[0] * 2) return;
+    int w = hd[0], rows = hd[1];
+    int32_t off = (int32_t)(ly_a0 - (at + 8));
+    if (off < 0 || off & 1 || off / 2 > w - 320) return;
+    int scroll = off / 2;
+    static uint16_t *now;
+    size_t n = (size_t)w * rows;
+    if (!ly_pic || at != ly_pic_at || w != ly_w || rows != ly_rows) {
+        free(ly_pic); free(now);
+        ly_pic = calloc(n, 2); now = malloc(n * 2);
+        ly_pic_at = at; ly_w = w; ly_rows = rows; ly_pic_hash = 0;
+        if (!ly_pic || !now) { free(ly_pic); free(now); ly_pic = now = NULL; return; }
+    }
+    if (!hook_peek(at + 8, now, n * 2)) return;
+    if (!ly_pic_hash || memcmp(now, ly_pic, n * 2)) {
+        memcpy(ly_pic, now, n * 2);
+        ly_pic_hash = sprite_hash(ly_pic, n * 2);
+    }
+    static uint16_t px[320 * 240];
+    static uint8_t pic_of[320 * 240];
+    static int16_t src[320 * 240 * 2];
+    if (!hook_peek(0x80000000u | (buffer ? 0x58000 : 0x30000), px, sizeof px)) return;
+    memset(pic_of, 0, sizeof pic_of);
+    bool sky = ly_sky_buffer == buffer;
+    #define LY_PUT(p, k, sx, sy, val) do { if (px[p] == (val)) { pic_of[p] = (k); src[2 * (p)] = (int16_t)(2 * (sx)); src[2 * (p) + 1] = (int16_t)(sy); } } while (0)
+    for (int y = 0; sky && y < ly_sky_rows; y++)
+        for (int x = 0, Y = ly_sky_y0 + shake + y; x < 320; x++)
+            LY_PUT(Y * 320 + x, 1, x, y, ly_sky[y * 320 + x]);
+    // the rim, a column at a time as it's drawn
+    int rn = v[8] < 0 ? -v[8] : v[8], dir = v[8] < 0 ? -1 : 1;
+    for (int x = 0; x < 320; x++) {
+        bool solid = false;
+        for (int i = 0; i < rn; i++) {
+            int Y = v[7] + dir * i + shake, sy = v[6] + dir * i;
+            if (Y < 0 || Y >= 240 || sy < 0 || sy >= rows) continue;
+            int p = Y * 320 + x;
+            uint16_t c = ly_pic[sy * w + scroll + x];
+            if (solid) LY_PUT(p, 2, scroll + x, sy, c);
+            else if (c) { solid = true; pic_of[p] = 0; }       // blended
+        }
+    }
+    for (int i = 0; i < v[5]; i++) {
+        int Y = v[4] + i + shake, sy = v[3] + i;
+        if (Y < 0 || Y >= 240 || sy < 0 || sy >= rows) continue;
+        for (int x = 0; x < 320; x++) LY_PUT(Y * 320 + x, 2, scroll + x, sy, ly_pic[sy * w + scroll + x]);
+    }
+    #undef LY_PUT
+    bgframe_draw_t d = { px, buffer, 2, { { 0 } }, pic_of, src, false, false, 0, 0 };
+    d.pic[0] = (bg_picture_t){ ly_sky_hash, ly_sky, 320, sky ? ly_sky_rows : 1, false };
+    d.pic[1] = (bg_picture_t){ ly_pic_hash, ly_pic, w, rows, false };
+    if (!sky) { d.pic[0] = d.pic[1]; d.npics = 1; for (int p = 0; p < 320 * 240; p++) if (pic_of[p]) pic_of[p] = 1; }
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+    ly_sky_buffer = -1;
+}
+
 bool bgframes_watch(bgframe_watch_fn fn)
 {
     if ((!game.bgvideo && !game.movie[0]) || nvf == MAX_WATCH) return false;
@@ -885,6 +993,8 @@ bool bgframes_watch(bgframe_watch_fn fn)
         if (game.piccopy) vf_hooked = vf_hooked && hook_add(game.piccopy, on_piccopy, NULL);
         if (game.shrink) vf_hooked = vf_hooked && hook_add(game.shrink, on_shrink, NULL);
         if (game.piccheck) vf_hooked = vf_hooked && hook_add(game.piccheck, on_piccheck, NULL);
+        if (game.layers) vf_hooked = vf_hooked && hook_add(game.layers, on_layers, NULL) &&
+                                   hook_add(game.layers_sky, on_layers, NULL) && hook_add(game.layers_ret, on_layers, NULL);
     }
     return vf_hooked;
 }
@@ -1169,9 +1279,118 @@ static void on_shade(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int i = 0; i < nfl; i++) fl_watchers[i](&d);
 }
 
+/* Or textured triangles (profile tex), filled half a triangle at a time
+   as the shaded ones are (rows a1 to a3, edges a0 and a2, stepping t0 and
+   t1; v1 the framebuffer), each pixel from a 64x64 texture at gp, rows
+   1 << fp bytes apart: texel (s6 >> 20, s7 >> 20) & 63, s6 and s7 being s4
+   and s5 at the row's first pixel, less (or, leftwards, plus) a0's
+   fraction of a pixel's step, stepping s2 and s3 a pixel and s0 and s1 a
+   row. Worked out in full on the way in. */
+static bool tx_checked, tx_off;
+static uint16_t tx_px[64 * 64];
+static uint32_t tx_va, tx_fp;
+static uint64_t tx_key;
+static bg_picture_t tx_pic;
+static int32_t tx_rows[240][4];
+
+static void on_tex(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)link; (void)user;
+    if (tx_off) return;
+    if (!tx_checked) {
+        uint32_t op[2];
+        if (!hook_peek(game.tex + 16, &op[0], 4) || !hook_peek(game.tex_rev + 16, &op[1], 4)) return;
+        if (op[0] != game.tex_op || op[1] != game.tex_op) { tx_off = true; return; }
+        tx_checked = true;
+    }
+    memset(fl_drawn + fl_y0 * 320, 0, (size_t)(fl_y1 - fl_y0) * 320);
+    fl_y0 = fl_y1 = 0;
+    bool rev = pc == game.tex_rev;
+    int32_t a1 = (int32_t)c->r[5], a3 = (int32_t)c->r[7];
+    uint32_t fp = (uint32_t)c->r[30], gp = (uint32_t)c->r[28], base = (uint32_t)c->r[3] - 640u * (uint32_t)a1;
+    if (fp < 7 || fp > 12 || ((base & 0xfffff) != 0x30000 && (base & 0xfffff) != 0x58000)) return;
+    int last = a3 > 239 ? 239 : a3;
+    if (a1 > last || last < 0 || a1 < -4096) return;
+    // the texture
+    uint8_t smp[64];
+    if (!hook_peek(gp, smp, 32) || !hook_peek(gp + (63u << fp), smp + 32, 32)) return;
+    uint64_t key = sprite_hash(smp, sizeof smp);
+    if (gp != tx_va || fp != tx_fp || key != tx_key) {
+        tx_key = 0;
+        for (int r = 0; r < 64; r++)
+            if (!hook_peek(gp + ((uint32_t)r << fp), tx_px + r * 64, 128)) return;
+        tx_va = gp; tx_fp = fp; tx_key = key;
+        tx_pic = (bg_picture_t){ sprite_hash(tx_px, sizeof tx_px), tx_px, 64, 64, true };
+    }
+    static int16_t left[240], right[240];
+    static uint16_t px[320 * 240];
+    floor_draw_t d;
+    memset(&d, 0, sizeof d);
+    d.x0 = 320; d.x1 = 0;
+    for (int y = 0; y < 240; y++) tx_rows[y][0] = INT32_MIN;
+    uint32_t e0 = (uint32_t)c->r[4], e2 = (uint32_t)c->r[6], u = (uint32_t)c->r[20], v = (uint32_t)c->r[21];
+    uint32_t s0 = (uint32_t)c->r[16], s1 = (uint32_t)c->r[17], s2 = (uint32_t)c->r[18], s3 = (uint32_t)c->r[19];
+    int y0 = 240, y1 = -1;
+    int64_t tile = (int64_t)64 << 16, ou = 0, ov = 0;
+    bool origin = false;
+    for (int y = a1; y <= last; y++, e0 += (uint32_t)c->r[8], e2 += (uint32_t)c->r[9], u += s0, v += s1) {
+        if (y < 0) continue;
+        int l = (int32_t)e0 >> 16, r = (int32_t)e2 >> 16;     // rev: l is the right end
+        left[y] = 1; right[y] = 0;
+        uint32_t su = u, sv = v;
+        int from, to;
+        if (!rev) {
+            if (l >= 320 || r < 0) continue;
+            if (l < 0) { su += (uint32_t)-l * s2; sv += (uint32_t)-l * s3; }
+            from = l < 0 ? 0 : l; to = r > 319 ? 319 : r;
+        } else {
+            if (r >= 320 || l < 0) continue;
+            if (l > 319) { su += (uint32_t)(l - 319) * s2; sv += (uint32_t)(l - 319) * s3; }
+            from = l > 319 ? 319 : l; to = r < 0 ? 0 : r;
+        }
+        int64_t f = (int64_t)((e0 & 0xffff) << 4);
+        int32_t fu = (int32_t)((f * (int32_t)s2) >> 20), fv = (int32_t)((f * (int32_t)s3) >> 20);
+        su += rev ? (uint32_t)fu : (uint32_t)-fu; sv += rev ? (uint32_t)fv : (uint32_t)-fv;
+        int n = rev ? from - to : to - from;
+        if (n < 0) continue;
+        int lo = rev ? to : from, hi = rev ? from : to;
+        for (int k = 0; k <= n; k++, su += s2, sv += s3) {
+            int x = rev ? from - k : from + k;
+            px[y * 320 + x] = tx_px[(((int32_t)sv >> 20) & 63) * 64 + (((int32_t)su >> 20) & 63)];
+            fl_drawn[y * 320 + x] = 1;
+        }
+        left[y] = (int16_t)lo; right[y] = (int16_t)hi;
+        if (lo < d.x0) d.x0 = lo;
+        if (hi + 1 > d.x1) d.x1 = hi + 1;
+        if (y < y0) y0 = y;
+        y1 = y;
+        // where pixel x is: s4 + (x - a0 / 65536) s2 (leftwards: (a0 / 65536 - x) s2), 12.20
+        double a0 = (int32_t)e0 / 65536.0, dir = rev ? -1 : 1;
+        int64_t U = (int64_t)(((double)(int32_t)u - dir * a0 * (int32_t)s2) / 16), V = (int64_t)(((double)(int32_t)v - dir * a0 * (int32_t)s3) / 16);
+        int64_t dU = (int64_t)(dir * (int32_t)s2 / 16), dV = (int64_t)(dir * (int32_t)s3 / 16);
+        if (!origin) {
+            ou = floor_div(U + 160 * dU, tile) * tile; ov = floor_div(V + 160 * dV, tile) * tile;
+            origin = true;
+        }
+        tx_rows[y][0] = clamp32(U - ou); tx_rows[y][1] = clamp32(dU);
+        tx_rows[y][2] = clamp32(V - ov); tx_rows[y][3] = clamp32(dV);
+    }
+    if (y1 < 0) return;
+    fl_y0 = y0; fl_y1 = y1 + 1;
+    d.pixels = px;
+    d.buffer = (base & 0xfffff) == 0x58000;
+    d.drawn = fl_drawn;
+    d.y0 = y0; d.y1 = y1 + 1;
+    d.left = left; d.right = right;
+    d.textured = true;
+    d.tex = tx_pic;
+    d.rows = &tx_rows[0][0];
+    for (int i = 0; i < nfl; i++) fl_watchers[i](&d);
+}
+
 bool floors_watch(floor_watch_fn fn)
 {
-    if ((!game.floor && !game.shade) || nfl == MAX_WATCH) return false;
+    if ((!game.floor && !game.shade && !game.tex) || nfl == MAX_WATCH) return false;
     fl_watchers[nfl++] = fn;
     if (!fl_hooked) {
         fl_hooked = true;
@@ -1179,6 +1398,8 @@ bool floors_watch(floor_watch_fn fn)
             fl_hooked = hook_add(game.floor, on_floor, NULL) && hook_add(game.floor_flat, on_floor, NULL) && hook_add(game.floor_ret, on_floor, NULL);
         if (game.shade)
             fl_hooked = fl_hooked && hook_add(game.shade, on_shade, NULL) && hook_add(game.shade_rev, on_shade, NULL);
+        if (game.tex)
+            fl_hooked = fl_hooked && hook_add(game.tex, on_tex, NULL) && hook_add(game.tex_rev, on_tex, NULL);
     }
     return fl_hooked;
 }
