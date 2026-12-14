@@ -38,10 +38,11 @@ such as the ones on OpenModelDB (4x-UltraSharp, 4x-NMKD-Superscale), run
 with PyTorch and spandrel (pip install torch spandrel), the library
 chaiNNer uses, on the GPU where there is one. --text-model is used instead
 for sprites at most --text-height (24) pixels tall: the scoreboard's digits
-and names, which models made for drawn art tend to garble. Compared on a
-fight: realesrgan-x4plus-anime draws the fighters cleanest, 4x-UltraSharp
-the backgrounds and the scoreboard. Factors above 4 run the AI at 4x and
-resize the rest.
+and names, which models made for drawn art tend to garble. Compared on
+fights in both games: 4x-UltraSharp V2 keeps the most of the fighters'
+detail but takes about 0.5 s a sprite (hours a game); realesrgan-x4plus-anime
+is minutes and clean but smoother; 4x-UltraSharp suits the backgrounds and
+the scoreboard. Factors above 4 run the AI at 4x and resize the rest.
 
 Needs numpy and Pillow (pip install numpy pillow). The pack is the game's
 art, remade: keep it on this machine, never commit or share it.

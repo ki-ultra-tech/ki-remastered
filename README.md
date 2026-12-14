@@ -320,11 +320,16 @@ and Pillow, and for real detail an AI upscaler,
 The upscaler can also run model files from
 [OpenModelDB](https://openmodeldb.info) with PyTorch (`pip install torch
 spandrel`, the engine chaiNNer uses). Its 4x-UltraSharp gives the
-backgrounds more texture and keeps the scoreboard's digits readable, while
-Real-ESRGAN's anime model draws the fighters cleanest, so they can be mixed:
+backgrounds more texture and keeps the scoreboard's digits readable, and
+4x-UltraSharp V2 keeps the most of the fighters' detail (faces, armour,
+muscles) with clean edges, so they can be mixed:
 
-    python3 tools/upscale.py sprites-ki1 hd/ki1 --upscaler PATH/realesrgan-ncnn-vulkan \
+    python3 tools/upscale.py sprites-ki1 hd/ki1 --model PATH/4x-UltraSharpV2.safetensors \
         --backdrop-model PATH/4x-UltraSharp.pth --text-model PATH/4x-UltraSharp.pth
+
+UltraSharp V2 is slow, though: about half a second a sprite on a recent
+Mac, a few hours a game. Real-ESRGAN's anime model (the default with
+`--upscaler`) takes minutes and draws the fighters clean but smoother.
 
 To remake part of a pack with another model, delete those PNGs and run it
 again.
