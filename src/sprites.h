@@ -96,7 +96,8 @@ typedef void (*bgframe_watch_fn)(const bgframe_draw_t *d);
 bool bgframes_watch(bgframe_watch_fn fn);
 
 // A piece of the floor, as its routine left it: a polygon of the ground,
-// filled with a texture tiled over it in perspective, or with one colour.
+// filled with a texture tiled over it in perspective, with one colour, or
+// shaded from a ramp of colours.
 typedef struct {
     const uint16_t *pixels;     // the framebuffer after it: 320x240, BGR555 (rows y0 .. y1 - 1)
     int buffer;
@@ -113,7 +114,14 @@ typedef struct {
                                 // textures); [0] INT32_MIN for rows not drawn.
                                 // Pixel x of row y shows the texel at (u + x * du,
                                 // v + x * dv).
-    uint16_t colour;            // !textured: BGR555
+    uint16_t colour;            // flat: BGR555
+    bool shaded;
+    const uint16_t *ramp;       // shaded: the colours it drew from, in order
+    int ramp_n;                 // (at most 256)
+    double plane[3];            // shaded: picture position (x, y) (pixel x
+                                // spans x .. x + 1) has the colour of shade
+                                // plane[0] + plane[1] x + plane[2] y: shade k
+                                // .. k + 1 is ramp[k]
 } floor_draw_t;
 
 typedef void (*floor_watch_fn)(const floor_draw_t *d);

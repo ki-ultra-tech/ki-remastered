@@ -36,7 +36,8 @@ static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
 
-static GLuint prog, prog_bd, prog_floor, prog_flat, prog_copy, tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows;
+static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_copy;
+static GLuint tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows, tex_ramp;
 static bool aniso;
 static uint8_t cover[320 * 240], bd_mask[320 * 240];
 static hd_item_t items[MAX_ITEMS];
@@ -282,6 +283,20 @@ static const char *fs_flat =
     "    gl_FragColor = vec4(colour, 1.0);\n"
     "}\n";
 
+// Or shaded: the colour of its shade there, from between the two nearest
+// colours of its ramp (texture row ramprow), which the game draws as steps.
+static const char *fs_shade =
+    "#version 120\n"
+    "uniform sampler2D ramp;\n"
+    "uniform vec3 plane;\n"
+    "uniform float rampn, ramprow;\n"
+    FLOOR_COMMON
+    "void main() {\n"
+    "    if (hidden()) discard;\n"
+    "    float s = clamp(plane.x + plane.y * pic.x + plane.z * pic.y, 0.5, rampn - 0.5);\n"
+    "    gl_FragColor = vec4(texture2D(ramp, vec2(s / 256.0, ramprow)).rgb, 1.0);\n"
+    "}\n";
+
 static const char *vs_copy =
     "#version 120\n"
     "attribute vec2 pos;\n"
@@ -331,7 +346,12 @@ bool hd_gl_init(void)
     if (ready_gl) return true;
     if (!hd_enabled()) return false;
     if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_floor = program(vs_hd, fs_floor)) ||
-        !(prog_flat = program(vs_hd, fs_flat)) || !(prog_copy = program(vs_copy, fs_copy))) return false;
+        !(prog_flat = program(vs_hd, fs_flat)) || !(prog_shade = program(vs_hd, fs_shade)) ||
+        !(prog_copy = program(vs_copy, fs_copy))) return false;
+    p_glUseProgram(prog_shade);
+    p_glUniform1i(p_glGetUniformLocation(prog_shade, "ramp"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_shade, "rows"), 1);
+    p_glUniform1i(p_glGetUniformLocation(prog_shade, "mask"), 2);
     p_glUseProgram(prog_flat);
     p_glUniform1i(p_glGetUniformLocation(prog_flat, "rows"), 1);
     p_glUniform1i(p_glGetUniformLocation(prog_flat, "mask"), 2);
@@ -366,6 +386,8 @@ bool hd_gl_init(void)
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ROW_COLS * HD_MAX_LAYERS, 240, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pal = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    tex_ramp = texture(GL_LINEAR);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, HD_MAX_LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pic = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 320, 240, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
     arts = calloc(SLOTS, sizeof *arts);
@@ -406,6 +428,22 @@ static void upload_rows(void)
     }
     p_glBindTexture(GL_TEXTURE_2D, tex_rows);
     p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ROW_COLS * HD_MAX_LAYERS, 240, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    // and the shaded ones' colours, a row a layer
+    static uint8_t ramps[HD_MAX_LAYERS][256][4];
+    bool any = false;
+    for (int i = 0; i < nbd; i++) {
+        if (!bd_ready[i] || bds[i].kind != HD_SHADE) continue;
+        for (int k = 0; k < bds[i].ramp_n; k++) {
+            uint16_t c = bds[i].ramp_at[k];
+            for (int ch = 0; ch < 3; ch++) ramps[i][k][ch] = (uint8_t)(((c >> 5 * ch & 31) * 255 + 15) / 31);
+            ramps[i][k][3] = 255;
+        }
+        any = true;
+    }
+    if (any) {
+        p_glBindTexture(GL_TEXTURE_2D, tex_ramp);
+        p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, nbd, GL_RGBA, GL_UNSIGNED_BYTE, ramps);
+    }
 }
 
 static int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
@@ -420,7 +458,8 @@ bool hd_gl_prepare(uint32_t *picture)
     int nready = 0;
     bool floors = false;
     for (int i = 0; i < nbd; i++) {
-        bd_ready[i] = bds[i].kind == HD_FLAT || ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR);
+        bd_ready[i] = bds[i].kind == HD_FLAT || bds[i].kind == HD_SHADE ||
+                      ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR);
         nready += bd_ready[i];
         floors |= bd_ready[i] && bds[i].kind != HD_PICTURE;
     }
@@ -467,12 +506,18 @@ bool hd_gl_prepare(uint32_t *picture)
 static void draw_layer(int i, bool edges)
 {
     const hd_backdrop_t *b = &bds[i];
-    GLuint pr = b->kind == HD_FLOOR ? prog_floor : b->kind == HD_FLAT ? prog_flat : prog_bd;
+    GLuint pr = b->kind == HD_FLOOR ? prog_floor : b->kind == HD_FLAT ? prog_flat : b->kind == HD_SHADE ? prog_shade : prog_bd;
     p_glUseProgram(pr);
     p_glUniform1f(p_glGetUniformLocation(pr, "layer"), (GLfloat)b->layer);
     p_glActiveTexture(GL_TEXTURE1);
     p_glBindTexture(GL_TEXTURE_2D, b->kind == HD_PICTURE ? tex_src : tex_rows);
-    if (b->kind != HD_FLAT) {
+    if (b->kind == HD_SHADE) {
+        p_glActiveTexture(GL_TEXTURE0);
+        p_glBindTexture(GL_TEXTURE_2D, tex_ramp);
+        p_glUniform3f(p_glGetUniformLocation(pr, "plane"), b->plane[0], b->plane[1], b->plane[2]);
+        p_glUniform1f(p_glGetUniformLocation(pr, "rampn"), (GLfloat)b->ramp_n);
+        p_glUniform1f(p_glGetUniformLocation(pr, "ramprow"), (i + 0.5f) / HD_MAX_LAYERS);
+    } else if (b->kind != HD_FLAT) {
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
         p_glUniform2f(p_glGetUniformLocation(pr, "size"), (GLfloat)b->width, (GLfloat)b->rows);

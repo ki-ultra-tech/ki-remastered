@@ -93,6 +93,10 @@ typedef struct {
     // (floor_flat), where both return to, and their variables (sprites.c
     // says which).
     uint32_t floor, floor_op, floor_flat, floor_ret, floor_vars[3];
+    // Or the routines that fill the floor's shaded triangles half a triangle
+    // at a time (sprites.c), rightwards (shade) and leftwards (shade_rev);
+    // shade_op is the instruction both have 0x98 bytes in.
+    uint32_t shade, shade_rev, shade_op;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

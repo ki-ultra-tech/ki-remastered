@@ -30,10 +30,11 @@ typedef struct {
 
 // A picture to draw where the mask holds its layer, from the place the
 // source map gives (backdrops, and the pictures stage videos are made of);
-// or a piece of the floor, a texture from where its rows say or a colour,
-// drawn there and then with straight edges where the mask holds any layer.
-#define HD_MAX_LAYERS 128
-enum { HD_PICTURE, HD_FLOOR, HD_FLAT };
+// or a piece of the floor, a texture from where its rows say, a colour or
+// a shaded one, drawn there and then with straight edges where the mask
+// holds any layer.
+#define HD_MAX_LAYERS 255
+enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE };
 typedef struct {
     uint64_t hash;              // the art (0 for HD_FLAT)
     int width, rows;
@@ -45,6 +46,11 @@ typedef struct {
     // picture pixels (none: [4] INT32_MIN)
     const int32_t *rows_at;
     uint16_t colour;            // HD_FLAT: BGR555
+    // HD_SHADE: the shade at (x, y), plane[0] + plane[1] x + plane[2] y,
+    // and the colours of shades 0 .. 1, 1 .. 2, ... (BGR555)
+    float plane[3];
+    int ramp_n;
+    const uint16_t *ramp_at;
 } hd_backdrop_t;
 
 // Start watching, with the art in pack_dir. False if the game's blitter

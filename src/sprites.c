@@ -783,12 +783,110 @@ static void on_floor(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int i = 0; i < nfl; i++) fl_watchers[i](&d);
 }
 
+/* Or the floor's shaded triangles (profile shade), filled half a triangle
+   at a time: rows a1 to a3, each from pixel a0 >> 16 to a2 >> 16 (16.16,
+   stepping t0 and t1 a row), every pixel the colour table gp's entry
+   s4 >> 20, s4 being s3 at the first pixel (stepping s1 a row) and stepping
+   s2 a pixel across; v1 = where row a1 is in the framebuffer. shade_rev is
+   the same drawn leftwards, from a0 on the right to a2. They are worked out
+   in full on the way in. */
+static bool sh_checked, sh_off;
+
+static void on_shade(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)link; (void)user;
+    if (sh_off) return;
+    if (!sh_checked) {
+        uint32_t op[2];
+        if (!hook_peek(game.shade + 0x98, &op[0], 4) || !hook_peek(game.shade_rev + 0x98, &op[1], 4)) return;
+        if (op[0] != game.shade_op || op[1] != game.shade_op) { sh_off = true; return; }
+        sh_checked = true;
+    }
+    memset(fl_drawn + fl_y0 * 320, 0, (size_t)(fl_y1 - fl_y0) * 320);
+    fl_y0 = fl_y1 = 0;
+    bool rev = pc == game.shade_rev;
+    int32_t a0 = (int32_t)c->r[4], a1 = (int32_t)c->r[5], a3 = (int32_t)c->r[7];
+    int32_t t0 = (int32_t)c->r[8], t1 = (int32_t)c->r[9];
+    int32_t s1 = (int32_t)c->r[17], s2 = (int32_t)c->r[18], s3 = (int32_t)c->r[19];
+    uint32_t gp = (uint32_t)c->r[28], base = (uint32_t)c->r[3] - 640u * (uint32_t)a1;
+    int last = a3 > 239 ? 239 : a3;
+    if (a1 > last || last < 0 || a1 < -4096) return;
+    if ((base & 0xfffff) != 0x30000 && (base & 0xfffff) != 0x58000) return;
+    // each row: its pixels, and the shade at the first one it draws
+    static int16_t left[240], right[240];
+    static uint32_t first[240];
+    int lo = INT32_MAX, hi = INT32_MIN, y0 = 240, y1 = -1;
+    uint32_t e0 = (uint32_t)a0, e2 = (uint32_t)c->r[6], s = (uint32_t)s3;
+    for (int y = a1; y <= last; y++, e0 += (uint32_t)t0, e2 += (uint32_t)t1, s += (uint32_t)s1) {
+        if (y < 0) continue;
+        int l = (int32_t)e0 >> 16, r = (int32_t)e2 >> 16;
+        if (rev) { int t = l; l = r; r = t; }
+        left[y] = 1; right[y] = 0;
+        if (l >= 320 || r < 0) continue;
+        uint32_t s4 = s;
+        if (!rev && l < 0) { s4 += (uint32_t)-l * (uint32_t)s2; l = 0; }
+        if (rev && r > 319) { s4 += (uint32_t)(r - 319) * (uint32_t)s2; r = 319; }
+        if (l < 0) l = 0;
+        if (r > 319) r = 319;
+        if (l > r) continue;                // (the game never has l > r + 1)
+        left[y] = (int16_t)l; right[y] = (int16_t)r; first[y] = s4;
+        int ia = (int32_t)s4 >> 20, ib = (int32_t)(s4 + (uint32_t)(r - l) * (uint32_t)s2) >> 20;
+        if (ia > ib) { int t = ia; ia = ib; ib = t; }
+        if (ia < lo) lo = ia;
+        if (ib > hi) hi = ib;
+        if (y < y0) y0 = y;
+        y1 = y;
+    }
+    static uint8_t tab[2 * 256];
+    static uint16_t ramp[256];
+    if (y1 < 0 || hi - lo >= 256 || !hook_peek(gp + 2u * (uint32_t)lo, tab, 2 * (size_t)(hi - lo + 1))) return;
+    int n = hi - lo + 1;
+    for (int k = 0; k < n; k++) ramp[k] = (uint16_t)(tab[2 * k] | tab[2 * k + 1] << 8);
+    static uint16_t px[320 * 240];
+    floor_draw_t d;
+    memset(&d, 0, sizeof d);
+    d.x0 = 320; d.x1 = 0;
+    fl_y0 = y0; fl_y1 = y1 + 1;
+    for (int y = y0; y <= y1; y++) {
+        int l = left[y], r = right[y];
+        for (int x = l; x <= r; x++) {
+            uint32_t s4 = first[y] + (uint32_t)(rev ? r - x : x - l) * (uint32_t)s2;
+            int k = ((int32_t)s4 >> 20) - lo;
+            if (k < 0 || k >= n) return;    // past the 32 bits
+            px[y * 320 + x] = ramp[k];
+            fl_drawn[y * 320 + x] = 1;
+        }
+        if (l <= r && l < d.x0) d.x0 = l;
+        if (l <= r && r + 1 > d.x1) d.x1 = r + 1;
+    }
+    d.pixels = px;
+    d.buffer = (base & 0xfffff) == 0x58000;
+    d.drawn = fl_drawn;
+    d.y0 = y0; d.y1 = y1 + 1;
+    d.left = left; d.right = right;
+    d.shaded = true;
+    d.ramp = ramp; d.ramp_n = n;
+    // pixel x of row y is drawn from shade (first + (x - l) s2) / 2^20, l
+    // the first pixel of the row, a0 >> 16 (or leftwards from it): as a
+    // plane, with pixel x + 0.5 of row y + 0.5 being on average a0 across
+    double dir = rev ? -1 : 1, k = 1.0 / (1 << 20), y = 0.5 + a1;
+    d.plane[1] = dir * s2 * k;
+    d.plane[2] = (s1 - dir * (double)t0 * s2 / 65536.0) * k;
+    d.plane[0] = (s3 - y * s1 - dir * (a0 - y * t0) * (double)s2 / 65536.0) * k - lo;
+    for (int i = 0; i < nfl; i++) fl_watchers[i](&d);
+}
+
 bool floors_watch(floor_watch_fn fn)
 {
-    if (!game.floor || nfl == MAX_WATCH) return false;
+    if ((!game.floor && !game.shade) || nfl == MAX_WATCH) return false;
     fl_watchers[nfl++] = fn;
-    if (!fl_hooked)
-        fl_hooked = hook_add(game.floor, on_floor, NULL) && hook_add(game.floor_flat, on_floor, NULL) && hook_add(game.floor_ret, on_floor, NULL);
+    if (!fl_hooked) {
+        fl_hooked = true;
+        if (game.floor)
+            fl_hooked = hook_add(game.floor, on_floor, NULL) && hook_add(game.floor_flat, on_floor, NULL) && hook_add(game.floor_ret, on_floor, NULL);
+        if (game.shade)
+            fl_hooked = fl_hooked && hook_add(game.shade, on_shade, NULL) && hook_add(game.shade_rev, on_shade, NULL);
+    }
     return fl_hooked;
 }
 

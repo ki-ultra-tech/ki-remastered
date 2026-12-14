@@ -45,6 +45,7 @@ typedef struct {
     uint8_t *bd_layer;              // 1 + the backdrop that drew each pixel, 0 none
     int16_t *bd_src;                // and where in its picture: x in half pixels, y
     int32_t (*rows)[240][6];        // a floor piece's: where each row is in its texture, its edges
+    uint16_t (*ramp)[256];          // a shaded one's colours
 } list_t;
 
 static list_t lists[2], shown;
@@ -327,6 +328,11 @@ static void on_floor_piece(const floor_draw_t *s)
         b->kind = HD_FLOOR;
         b->hash = s->tex.hash; b->width = s->tex.width; b->rows = s->tex.rows;
         for (int y = 0; y < 240; y++) memcpy(rows[y], s->rows + 4 * y, 16);
+    } else if (s->shaded) {
+        b->kind = HD_SHADE;
+        for (int k = 0; k < 3; k++) b->plane[k] = (float)s->plane[k];
+        b->ramp_n = s->ramp_n;
+        memcpy(l->ramp[b->layer - 1], s->ramp, 2 * (size_t)s->ramp_n);
     } else {
         b->kind = HD_FLAT;
         b->colour = s->colour;
@@ -375,6 +381,8 @@ void hd_vblank(int b)
     memcpy(shown.bd_src, l->bd_src, 320 * 240 * 4);
     for (int i = 0; i < l->nb; i++)
         if (l->b[i].kind != HD_PICTURE) memcpy(shown.rows[i], l->rows[i], sizeof l->rows[0]);
+    for (int i = 0; i < l->nb; i++)
+        if (l->b[i].kind == HD_SHADE) memcpy(shown.ramp[i], l->ramp[i], sizeof l->ramp[0]);
     shown_buffer = b;
     l->presented = true;
 }
@@ -390,6 +398,7 @@ bool hd_init(const char *pack_dir)
         all[i]->bd_layer = calloc(320 * 240, 1);
         all[i]->bd_src = calloc(320 * 240, 4);
         all[i]->rows = calloc(MAX_BACKDROPS, sizeof *all[i]->rows);
+        all[i]->ramp = calloc(MAX_BACKDROPS, sizeof *all[i]->ramp);
     }
     indices = calloc(INDEX_SLOTS, sizeof *indices);
     on = sprites_watch(on_draw);
@@ -461,7 +470,10 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
     // where the picture (without the HD sprites) still shows a backdrop
     *nbd = on ? shown.nb : 0;
     memcpy(bds, shown.b, sizeof shown.b[0] * (size_t)*nbd);
-    for (int i = 0; i < *nbd; i++) bds[i].rows_at = bds[i].kind != HD_PICTURE ? &shown.rows[i][0][0] : NULL;
+    for (int i = 0; i < *nbd; i++) {
+        bds[i].rows_at = bds[i].kind != HD_PICTURE ? &shown.rows[i][0][0] : NULL;
+        bds[i].ramp_at = bds[i].kind == HD_SHADE ? shown.ramp[i] : NULL;
+    }
     for (int p = 0; p < 320 * 240; p++) bd_mask[p] = *nbd && k[p] == shown.bd[p] ? shown.bd_layer[p] : 0;
     memcpy(bd_src, shown.bd_src, 320 * 240 * 4);
     int m = 0;
