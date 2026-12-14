@@ -34,7 +34,7 @@ What each stage gets:
 | The castle's bridge | dust, mist |
 | The canyon at sunset | blowing dust, heat shimmer |
 | The desert at night | dust, cold haze |
-| The rooftop at night (Orchid's) | rain |
+| The rooftop at night (Orchid's) | rain, and nothing else |
 | The rooftop at sunset (Cinder's) | a bank of mist drifting over the towers, above the fighters |
 | The golden temple | embers and dust |
 | The mountain in the snow | heavy snow, wind |
