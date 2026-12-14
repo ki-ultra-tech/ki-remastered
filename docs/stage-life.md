@@ -27,6 +27,7 @@ What each stage gets:
 
 | Killer Instinct | |
 |---|---|
+| The boxing gym | dust in the lamplight |
 | The library | dust in the firelight, warm haze |
 | The street | rain, grey mist on the road |
 | The temple in the snow | snow |
@@ -39,6 +40,7 @@ What each stage gets:
 | The ship's hold | dust, low mist |
 | The factory | sparks and dust |
 | The ring over lava | embers and ash, heat shimmer |
+| The temple over lava (the last fight) | embers and ash, heat shimmer |
 
 | Killer Instinct 2 | |
 |---|---|
@@ -130,8 +132,10 @@ in front of them.
 
 ## Limits
 
-- Stages not in the table get nothing (KI1 has a few not seen in testing;
-  KI2's numbers 2, 9, 10, 13 and 14 weren't reached). Adding one is a
+- Stages not in the table get nothing. KI1's table has every stage the
+  game picks from (its own tables: 0-8, 10-12, 15 and 20, and 14 for the
+  last one-player fight); KI2's numbers 2, 9, 10, 13 and 14 weren't
+  reached. Adding one is a
   row in the profile. `KI2_LIFE_DEBUG=1` prints, every second of a drawn
   frame, the stage number it reads, whether a fight is on, the camera and
   how far it has faded in, and says when a stage isn't in the table.

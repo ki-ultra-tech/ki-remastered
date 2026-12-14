@@ -6,6 +6,7 @@
 // it would have in the air. Rows were picked from fight frames.
 static const stage_life_t ki1_life[] = {
     // stage particles                                   wind  mist      haze  ground  horizon  heat   storm
+    {   0, { { LIFE_DUST, 55 } },                          2, 0xa4a88c,  15,  10, 110, false, false }, // the boxing gym
     {   1, { { LIFE_DUST, 60 } },                          3, 0xab7b54,  25,  15, 120, false, false }, // the castle's library
     {   2, { { LIFE_RAIN, 70 } },                        -25, 0xb4c0d2,  30,  20, 130, false, false }, // the street
     {   3, { { LIFE_SNOW, 70 } },                         12, 0xe4ecf8,  35,  30, 120, false, false }, // the temple in the snow
@@ -17,6 +18,7 @@ static const stage_life_t ki1_life[] = {
     {  10, { { LIFE_EMBERS, 50 }, { LIFE_DUST, 30 } },     4, 0xdb843c,  25,  15, 130, false, false }, // the golden temple
     {  11, { { LIFE_SNOW, 100 } },                        30, 0xe4ecf8,  40,  35, 125, false, false }, // the mountain in the snow
     {  12, { { LIFE_DUST, 40 } },                          2, 0x6c8463,  20,  45, 140, false, false }, // the ship's hold
+    {  14, { { LIFE_EMBERS, 70 }, { LIFE_ASH, 25 } },      3, 0xff7830,  25,  25, 150, true,  false }, // the temple over lava (the last fight)
     {  15, { { LIFE_SPARKS, 60 }, { LIFE_DUST, 30 } },     0, 0x938b84,  30,  20, 130, false, false }, // the factory
     {  20, { { LIFE_EMBERS, 90 }, { LIFE_ASH, 30 } },      5, 0xff7830,  30,  25, 160, true,  false }, // the ring over lava
 };
