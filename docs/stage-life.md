@@ -35,7 +35,6 @@ What each stage gets:
 | The canyon at sunset | blowing dust, heat shimmer |
 | The desert at night | dust, cold haze |
 | The rooftop at night (Orchid's) | rain, and nothing else |
-| The rooftop at sunset (Cinder's) | a bank of mist drifting over the towers, above the fighters |
 | The golden temple | embers and dust |
 | The mountain in the snow | heavy snow, wind |
 | The ship's hold | dust, low mist |
@@ -106,7 +105,7 @@ so rewind, run-ahead and netplay rollbacks show the air where it would be.
 `life_gl.c` draws it with OpenGL 2.1:
 
 - the haze and mist from a tiling noise texture made at start, at two
-  sizes drifting with the wind; on a misty stage (the table's `fog`), also
+  sizes drifting with the wind; on a misty stage (the table's `fog`; none uses it now), also
   a bank of mist high over the stage, above the fighters' heads and behind
   them, so it hangs over the scene rather than round the fighters;
 - particles as soft quads (round, or long for rain and sparks), blended or
@@ -137,7 +136,8 @@ in front of them.
 
 - Stages not in the table get nothing. KI1's table has every stage the
   game picks from (its own tables: 0-8, 10-12, 15 and 20, and 14 for the
-  last one-player fight); KI2's numbers 2, 9, 10, 13 and 14 weren't
+  last one-player fight) but Cinder's rooftop at sunset (8), which is left
+  as it was after play testing; KI2's numbers 2, 9, 10, 13 and 14 weren't
   reached. Adding one is a
   row in the profile. `KI2_LIFE_DEBUG=1` prints, every second of a drawn
   frame, the stage number it reads, whether a fight is on, the camera and
