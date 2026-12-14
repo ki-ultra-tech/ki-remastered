@@ -61,14 +61,15 @@ static const char *fs_part =
 
 // The air: haze round the far ground, which hardly moves with the camera,
 // and mist on the floor, which moves with it (and the wind), both from a
-// tiling noise at two sizes. Behind the fighters (front 0) where the stage
+// tiling noise at two sizes, and on a misty stage fog, a soft veil drifting
+// slowly over all of it. Behind the fighters (front 0) where the stage
 // shows; in front of them (front 1), only round their feet, moving a
-// little faster, nearer.
+// little faster, nearer, and a thin part of the fog.
 static const char *fs_mist =
     "#version 120\n"
     "uniform sampler2D noise, stage;\n"
     "uniform vec3 colour;\n"
-    "uniform float t, cam, wind, haze, mist, horizon, ground, front, level;\n"
+    "uniform float t, cam, wind, haze, mist, fog, horizon, ground, front, level;\n"
     "uniform vec2 cols;\n"
     "varying vec2 pic;\n"
     "float n(vec2 q) { return texture2D(noise, q).r; }\n"
@@ -86,6 +87,9 @@ static const char *fs_mist =
     "    float m1 = n(vec2((pic.x + cam * k + wind * t * 0.8) / 170.0, pic.y / 55.0 - t * 0.012));\n"
     "    float m2 = n(vec2((pic.x + cam * k + wind * t * 1.4) / 70.0 + 0.37, pic.y / 28.0 + t * 0.021));\n"
     "    a += 1.3 * mist * g * smoothstep(0.3, 0.75, m1 * 0.65 + m2 * 0.45);\n"
+    "    float f = n(vec2((pic.x + cam * 0.6 * k + wind * t * 0.5) / 420.0, pic.y / 160.0 + t * 0.004));\n"
+    "    float low = smoothstep(horizon - 90.0, 240.0, pic.y);\n"
+    "    a += fog * (0.5 + 0.6 * f) * (front > 0.5 ? 0.2 * low : 0.5 + 0.5 * low);\n"
     "    a = min(a, 0.8) * level;\n"
     "    if (front < 0.5) a *= texture2D(stage, pic / vec2(320.0, 240.0)).r;\n"
     "    gl_FragColor = vec4(colour, a);\n"
@@ -278,7 +282,7 @@ static void bind_stage(void)
 static void mist(bool front)
 {
     const stage_life_t *s = fr.s;
-    if (!s->haze && !s->ground_mist) return;
+    if (!s->haze && !s->ground_mist && !s->fog) return;
     use(prog_mist);
     float k = strength() * fr.level;
     p_glUniform3f(p_glGetUniformLocation(prog_mist, "colour"), (s->mist >> 16 & 255) / 255.0f,
@@ -288,6 +292,7 @@ static void mist(bool front)
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "wind"), (GLfloat)s->wind);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "haze"), s->haze / 100.0f);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "mist"), s->ground_mist / 100.0f);
+    p_glUniform1f(p_glGetUniformLocation(prog_mist, "fog"), s->fog / 100.0f);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "horizon"), (GLfloat)s->horizon);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "ground"), ground);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "front"), front ? 1.0f : 0.0f);

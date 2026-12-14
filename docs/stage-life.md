@@ -33,8 +33,9 @@ What each stage gets:
 | The temple in the snow | snow |
 | The castle's bridge | dust, mist |
 | The canyon at sunset | blowing dust, heat shimmer |
-| The desert at night, the rooftop at night | dust, cold haze |
-| The desert at sunset | blowing dust, heat shimmer |
+| The desert at night | dust, cold haze |
+| The rooftop at night (Orchid's) | rain |
+| The rooftop at sunset (Cinder's) | mist drifting over the roof and the towers |
 | The golden temple | embers and dust |
 | The mountain in the snow | heavy snow, wind |
 | The ship's hold | dust, low mist |
@@ -105,7 +106,9 @@ so rewind, run-ahead and netplay rollbacks show the air where it would be.
 `life_gl.c` draws it with OpenGL 2.1:
 
 - the haze and mist from a tiling noise texture made at start, at two
-  sizes drifting with the wind;
+  sizes drifting with the wind; on a misty stage (the table's `fog`), also
+  a soft veil over all of it, thickest low, a thin part of it in front of
+  the fighters (patchy floor mist turned up that far looks blotchy);
 - particles as soft quads (round, or long for rain and sparks), blended or
   added (embers, sparks, fireflies glow);
 - heat shimmer: what is drawn so far, copied and redrawn rippling between
