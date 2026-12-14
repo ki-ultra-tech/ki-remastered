@@ -39,6 +39,9 @@ const game_t game_ki2 = {
     // found by recording which code wrote each pixel of a fight frame (v1.4)
     .blit = 0x88017bc8, .blit_op = 0x0003cc02, .blit_palette = 0x90000,
     .blit_dest = 0x37d18, .blit_dest_ptr = true,
+    .backdrop = 0x8801e8f8, .backdrop_op = 0x04a1000d,
+    .bgvideo = 0x8802d4c0, .bgvideo_op = 0x241b0310, .bgvideo_ret = 0x880151d0,
+    .bgvideo_vars = 0x88618000, .bgvideo_format = BGVIDEO_RUNS,
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited

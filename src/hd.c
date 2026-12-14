@@ -1,4 +1,4 @@
-// HD sprites, the emulation side: draw lists and erasing (see hd.h).
+// HD sprites and backdrops, the emulation side: draw lists and erasing (see hd.h).
 #include "hd.h"
 #include "game.h"
 #include "mem.h"
@@ -6,9 +6,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(p) _mkdir(p)
+#else
+#include <sys/stat.h>
+#define make_dir(p) mkdir(p, 0755)
+#endif
 
 #define MAX_DRAWS 250               // the cover map holds orders up to 254
 #define POOL (4u << 20)             // snapshot pixels per list
+#define MAX_BACKDROPS 4
 
 typedef struct {
     uint64_t hash;
@@ -28,6 +36,13 @@ typedef struct {
     uint32_t used;
     bool presented, full;
     uint16_t *pool;
+    // the backdrops, and the pixels they left: where the picture still
+    // has them, the HD backdrop shows
+    hd_backdrop_t b[MAX_BACKDROPS];
+    int nb;
+    uint16_t *bd;                   // 320x240
+    uint8_t *bd_layer;              // 1 + the backdrop that drew each pixel, 0 none
+    int16_t *bd_src;                // and where in its picture: x in half pixels, y
 } list_t;
 
 static list_t lists[2], shown;
@@ -117,6 +132,19 @@ static void take_after(list_t *l, int b)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+// The list of a framebuffer the game is drawing into: a new one if what it
+// had was shown.
+static list_t *begin(int b)
+{
+    list_t *l = &lists[b];
+    if (l->presented) {
+        l->n = 0; l->used = 0; l->nb = 0;
+        l->presented = l->full = false;
+        memset(l->bd_layer, 0, 320 * 240);
+    }
+    return l;
+}
+
 // Could the draw have written this pixel? Its shape, a little spread: what
 // else changed in its rectangle before the next draw was some other code's.
 static bool covers(const draw_t *d, const index_t *ix, int px, int py)
@@ -130,8 +158,7 @@ static bool covers(const draw_t *d, const index_t *ix, int px, int py)
 
 static void on_draw(const sprite_draw_t *s)
 {
-    list_t *l = &lists[s->buffer];
-    if (l->presented) { l->n = 0; l->used = 0; l->presented = l->full = false; }
+    list_t *l = begin(s->buffer);
     take_after(l, s->buffer);
     if (l->n == MAX_DRAWS || l->full) { l->full = true; return; }
     draw_t *d = &l->d[l->n];
@@ -173,12 +200,84 @@ static void on_draw(const sprite_draw_t *s)
     l->n++;
 }
 
+static void on_backdrop(const backdrop_draw_t *s)
+{
+    list_t *l = begin(s->buffer);
+    if (l->nb == MAX_BACKDROPS) return;
+    hd_backdrop_t *b = &l->b[l->nb++];
+    *b = (hd_backdrop_t){ s->hash, s->width, s->rows, l->nb };
+    // what it puts on the screen: column x shows picture column scroll + x,
+    // wrapping round
+    for (int y = s->row < 0 ? 0 : s->row; y < 240 && y < s->row + s->draw_rows; y++) {
+        int sy = y - s->row + s->src_row;
+        const uint16_t *src = s->pixels + sy * s->width;
+        for (int x = 0, c = s->scroll; x < 320; x++, c = c + 1 == s->width ? 0 : c + 1) {
+            int p = y * 320 + x;
+            l->bd[p] = src[c];
+            l->bd_layer[p] = (uint8_t)l->nb;
+            l->bd_src[2 * p] = (int16_t)(2 * c);
+            l->bd_src[2 * p + 1] = (int16_t)sy;
+        }
+    }
+}
+
+/* Frames of the stages' background videos: drawn from the pictures they are
+   pieced together from (sprites.h), where the frame shows them. Those aren't
+   files on the disk the extractor could find: a picture without art goes to
+   PACK/todo/ (as the extractor writes backdrops) the first time its video is
+   shown, for tools/upscale.py. */
+static void want_art(const bg_picture_t *pic)
+{
+    enum { SEEN = 256 };
+    static uint64_t seen[SEEN];
+    static int nseen;
+    for (int i = 0; i < nseen; i++)
+        if (seen[i] == pic->hash) return;
+    if (nseen < SEEN) seen[nseen++] = pic->hash;
+    char path[1200];
+    snprintf(path, sizeof path, "%s/bg_%016llx.png", pack, (unsigned long long)pic->hash);
+    FILE *f = fopen(path, "rb");
+    if (f) { fclose(f); return; }
+    snprintf(path, sizeof path, "%s/todo", pack);
+    make_dir(path);
+    snprintf(path, sizeof path, "%s/todo/backdrop_%016llx.bin", pack, (unsigned long long)pic->hash);
+    if ((f = fopen(path, "rb"))) { fclose(f); return; }
+    if (!(f = fopen(path, "wb"))) return;
+    int16_t hd[2] = { (int16_t)pic->width, (int16_t)pic->rows };
+    fwrite(hd, 2, 2, f);
+    fwrite(pic->pixels, 2, (size_t)pic->width * pic->rows, f);
+    fclose(f);
+}
+
+static void on_bgframe(const bgframe_draw_t *s)
+{
+    for (int k = 0; k < s->npics; k++) want_art(&s->pic[k]);
+    list_t *l = begin(s->buffer);
+    int layer[BGFRAME_PICS] = { 0 };    // -1: no room
+    for (int p = 0; p < 320 * 240; p++) {
+        int k = s->pic_of[p] - 1;
+        if (k < 0) continue;
+        if (!layer[k]) {
+            if (l->nb == MAX_BACKDROPS) layer[k] = -1;
+            else {
+                l->b[l->nb] = (hd_backdrop_t){ s->pic[k].hash, s->pic[k].width, s->pic[k].rows, l->nb + 1 };
+                layer[k] = ++l->nb;
+            }
+        }
+        if (layer[k] < 0) continue;
+        l->bd[p] = s->pixels[p];
+        l->bd_layer[p] = (uint8_t)layer[k];
+        l->bd_src[2 * p] = s->src[2 * p];
+        l->bd_src[2 * p + 1] = s->src[2 * p + 1];
+    }
+}
+
 void hd_vblank(int b)
 {
     if (!on) return;
     list_t *l = &lists[b];
     if (l->presented) {                             // nothing new drawn into it
-        if (shown_buffer != b) shown.n = 0;         // and it isn't what was shown: unknown
+        if (shown_buffer != b) shown.n = shown.nb = 0;   // and it isn't what was shown: unknown
         return;
     }
     take_after(l, b);
@@ -186,6 +285,11 @@ void hd_vblank(int b)
     memcpy(shown.d, l->d, sizeof l->d[0] * (size_t)shown.n);
     memcpy(shown.pool, l->pool, (size_t)l->used * 2);
     shown.used = l->used;
+    shown.nb = l->nb;
+    memcpy(shown.b, l->b, sizeof l->b);
+    memcpy(shown.bd, l->bd, 320 * 240 * 2);
+    memcpy(shown.bd_layer, l->bd_layer, 320 * 240);
+    memcpy(shown.bd_src, l->bd_src, 320 * 240 * 4);
     shown_buffer = b;
     l->presented = true;
 }
@@ -194,10 +298,17 @@ bool hd_init(const char *pack_dir)
 {
     if (on || !pack_dir || !*pack_dir) return on;
     snprintf(pack, sizeof pack, "%s", pack_dir);
-    for (int i = 0; i < 2; i++) lists[i].pool = malloc(POOL * 2);
-    shown.pool = malloc(POOL * 2);
+    list_t *all[3] = { &lists[0], &lists[1], &shown };
+    for (int i = 0; i < 3; i++) {
+        all[i]->pool = malloc(POOL * 2);
+        all[i]->bd = calloc(320 * 240, 2);
+        all[i]->bd_layer = calloc(320 * 240, 1);
+        all[i]->bd_src = calloc(320 * 240, 4);
+    }
     indices = calloc(INDEX_SLOTS, sizeof *indices);
     on = sprites_watch(on_draw);
+    if (on) backdrops_watch(on_backdrop);
+    if (on) bgframes_watch(on_bgframe);
     if (on) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }
@@ -212,7 +323,8 @@ static uint32_t xrgb(uint16_t p)
 }
 
 int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
-               bool (*ready)(uint64_t, const uint8_t *, int, int))
+               bool (*ready)(uint64_t, const uint8_t *, int, int),
+               uint8_t *bd_mask, int16_t *bd_src, hd_backdrop_t *bds, int *nbd)
 {
     static uint16_t k[320 * 240];
     static uint8_t last[320 * 240];               // 1 + the last draw that wrote a pixel
@@ -259,6 +371,11 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
             }
     }
     for (int p = 0; p < 320 * 240; p++) picture[p] = xrgb(k[p]);
+    // where the picture (without the HD sprites) still shows a backdrop
+    *nbd = on ? shown.nb : 0;
+    memcpy(bds, shown.b, sizeof shown.b[0] * (size_t)*nbd);
+    for (int p = 0; p < 320 * 240; p++) bd_mask[p] = *nbd && k[p] == shown.bd[p] ? shown.bd_layer[p] : 0;
+    memcpy(bd_src, shown.bd_src, 320 * 240 * 4);
     int m = 0;
     for (int i = 0; i < n && m < max; i++) {
         if (!hd[i]) continue;

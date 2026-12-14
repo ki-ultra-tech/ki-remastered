@@ -3,6 +3,7 @@
 
     tools/upscale.py SPRITES PACK [--capture DIR]... [--scale N]
                      [--upscaler PATH] [--model NAME] [--only-captured] [--limit N]
+                     [--backgrounds-only]
 
 SPRITES is what `ultracombo --game ki1|ki2 --extract-sprites SPRITES` wrote:
 every sprite and palette on the disk image. --capture adds folders written
@@ -15,7 +16,13 @@ Each sprite is drawn at its own size with that palette, upscaled N times
 (default 4; its outline too, for clean edges), and written to PACK/<hash>.png, with the palette it was drawn
 with in PACK/<hash>.pal (the game recolours sprites as it goes: fades,
 flashes, costumes; the renderer applies the game's colours to the HD art
-by how far they are from these). Glow sprites are left out for now.
+by how far they are from these). Glow sprites are left out for now. The
+stages' scrolling backdrops (found on the disk, or seen in the captures) go
+to PACK/bg_<hash>.png, upscaled 4x (--backdrop-model, default
+realesrgan-x4plus: they are photographic), and so do the pictures the
+stages' background videos are pieced together from (about 7 a stage), which
+the program saves to PACK/todo when it first shows a stage without them: run
+this again (--backgrounds-only is quick) after playing to add those.
 
 The upscaler: --upscaler names a realesrgan-ncnn-vulkan program (Real-ESRGAN,
 runs on the GPU, --model default realesrgan-x4plus-anime); without it, a
@@ -50,7 +57,7 @@ def read_index(src):
             p = line.split()
             if p[0] == 'pal':
                 pals_on_disk.append((int(p[1], 16), p[2]))
-            else:
+            elif p[0] == 'sprite':
                 order.append((int(p[1], 16), p[2], int(p[7])))
     return order, pals_on_disk
 
@@ -218,6 +225,42 @@ def ai_upscale(upscaler, model, inputs, tmp):
     return out
 
 
+def backdrops(dirs, pack, upscaler, model):
+    """The stages' backdrops found on the disk or seen in the captures, and
+    the pictures the stages' background videos are made of, which the
+    program saves to PACK/todo when it first shows a video without their art:
+    backdrop_<hash>.bin, int16 width and rows, then 15-bit pixels; to
+    PACK/bg_<hash>.png, 4x. Backdrops wrap round sideways, so the upscaler
+    sees them wrapped; a video's picture (screen-sized) has edges."""
+    todo = {}
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for name in os.listdir(d):
+            if name.startswith('backdrop_') and not os.path.exists(os.path.join(pack, 'bg_' + name[9:-4] + '.png')):
+                todo[name[9:-4]] = os.path.join(d, name)
+    pad = 32
+    for i, (h, path) in enumerate(sorted(todo.items())):
+        raw = open(path, 'rb').read()
+        w, rows = struct.unpack_from('<2h', raw)
+        c = np.frombuffer(raw, '<u2', w * rows, 4).reshape(rows, w).astype(np.uint32)
+        rgb = np.dstack([(c & 31) * 255 // 31, (c >> 5 & 31) * 255 // 31, (c >> 10 & 31) * 255 // 31]).astype(np.uint8)
+        if w > 320:
+            padded = np.concatenate([rgb[:, -pad:], rgb, rgb[:, :pad]], axis=1)
+        else:
+            padded = np.pad(rgb, ((0, 0), (pad, pad), (0, 0)), mode='edge')
+        if upscaler:
+            with tempfile.TemporaryDirectory() as tmp:
+                big = ai_upscale(upscaler, model, {'b': padded}, tmp)['b']
+        else:
+            big = resize(padded, (padded.shape[1] * 4, padded.shape[0] * 4))
+        big = big[:, pad * 4:(pad + w) * 4]
+        Image.fromarray(big).save(os.path.join(pack, 'bg_%s.png' % h), compress_level=6)
+        if os.path.dirname(path) == os.path.join(pack, 'todo'):
+            os.remove(path)
+        print('backdrop %d/%d %s: %dx%d' % (i + 1, len(todo), h, w, rows))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('sprites')
@@ -226,11 +269,17 @@ def main():
     ap.add_argument('--scale', type=int, default=4)
     ap.add_argument('--upscaler')
     ap.add_argument('--model', default='realesrgan-x4plus-anime')
+    ap.add_argument('--backdrop-model', default='realesrgan-x4plus', help='for the backdrops (photographic)')
     ap.add_argument('--only-captured', action='store_true', help='only sprites in the banks of sprites seen drawn')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--batch', type=int, default=200)
+    ap.add_argument('--backgrounds-only', action='store_true', help='only the backdrops and video frames (quick, after playing)')
     a = ap.parse_args()
 
+    os.makedirs(a.pack, exist_ok=True)
+    backdrops([a.sprites] + a.capture + [os.path.join(a.pack, 'todo')], a.pack, a.upscaler, a.backdrop_model)
+    if a.backgrounds_only:
+        return
     order, pals_on_disk = read_index(a.sprites)
     use, pal_files = captured_palettes(a.capture)
     for _, h in pals_on_disk:
@@ -251,7 +300,6 @@ def main():
         todo = [h for h in todo if h in keep]
     if a.limit:
         todo = todo[:a.limit]
-    os.makedirs(a.pack, exist_ok=True)
     todo = [h for h in todo if not os.path.exists(os.path.join(a.pack, h + '.png'))]
     print('%d sprites to upscale %dx with %s' % (len(todo), a.scale, a.upscaler or 'Lanczos (no AI)'))
 

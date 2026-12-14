@@ -152,6 +152,310 @@ bool sprites_watch(sprite_watch_fn fn)
 }
 
 /* ---------------------------------------------------------------- */
+/* Watching the backdrop blitter                                    */
+/* ---------------------------------------------------------------- */
+
+static backdrop_watch_fn bd_watchers[MAX_WATCH];
+static int nbd;
+static bool bd_hooked, bd_checked, bd_off;
+
+bool backdrop_check(const uint8_t *p, size_t n, int *width, int *rows)
+{
+    int stride = (uint16_t)rd16(p), r = (uint16_t)rd16(p + 2);
+    if (rd16(p + 4) || rd16(p + 6) || stride < 324 || stride > 4100 || r < 16 || r > 512) return false;
+    size_t px = (size_t)stride * r;
+    if (px * 2 > n) return false;
+    // 15-bit colours, and a picture: neighbours, beside and below, much
+    // closer than pixels apart (a picture of another width read with this
+    // one's, as can happen to look like a header, is far from smooth below)
+    uint64_t side = 0, below = 0, far = 0;
+    for (size_t i = 4; i < px; i++) {
+        uint16_t v = (uint16_t)rd16(p + i * 2);
+        if (v & 0x8000) return false;
+        if (i % 7 || i + stride >= px) continue;
+        uint16_t a = (uint16_t)rd16(p + i * 2 + 2), b = (uint16_t)rd16(p + (i + stride) * 2);
+        uint16_t f = (uint16_t)rd16(p + (i + stride / 2) * 2);
+        for (int sh = 0; sh < 15; sh += 5) {
+            int c = v >> sh & 31;
+            side += (uint64_t)abs(c - (a >> sh & 31));
+            below += (uint64_t)abs(c - (b >> sh & 31));
+            far += (uint64_t)abs(c - (f >> sh & 31));
+        }
+    }
+    if (side * 3 > far || below * 2 > far) return false;
+    *width = stride - 4;
+    *rows = r;
+    return true;
+}
+
+// Reads a picture's pixels as the game does (width of every stride).
+static bool read_backdrop(uint32_t va, int width, int rows, uint16_t *px)
+{
+    for (int y = 0; y < rows; y++)
+        if (!hook_peek(va + (uint32_t)(y * (width + 4) * 2), px + y * width, (size_t)width * 2)) return false;
+    return true;
+}
+
+// The pictures don't change during a fight: a sample of rows says if it's
+// the one read last time, without reading it all every frame.
+static uint64_t sample_hash(uint32_t va, int width, int rows)
+{
+    uint64_t h = sprite_hash(&va, 4) ^ (uint64_t)width << 32 ^ (uint64_t)rows << 48;
+    static uint16_t line[4100];
+    for (int y = 0; y < rows; y += 15) {
+        if (!hook_peek(va + (uint32_t)(y * (width + 4) * 2), line, (size_t)width * 2)) return 0;
+        h = h * 31 + sprite_hash(line, (size_t)width * 2);
+    }
+    return h | 1;
+}
+
+// The pictures seen lately, with their pixels.
+typedef struct { uint32_t va; int width, rows; uint64_t sample, hash; uint16_t *px; } known_t;
+
+static void on_backdrop(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    if (bd_off) return;
+    if (!bd_checked) {
+        uint32_t op;
+        if (!hook_peek(game.backdrop + 16, &op, 4)) return;
+        if (op != game.backdrop_op) { bd_off = true; return; }
+        bd_checked = true;
+    }
+    // v0 the screen row, a1 rows below it, v1 the first row to draw, a0
+    // the column it starts at, a2 the width, a3 the rows
+    uint32_t dest = (uint32_t)c->r[2] & 0x1fffffff, va = (uint32_t)c->r[3];
+    int width = (int32_t)c->r[6], rows = (int32_t)c->r[7];
+    if (width < 320 || width > 4096 || rows <= 0 || rows > 512 || va < 0x88000000u || va >= 0x88800000u) return;
+    if (dest < 0x30000 || dest >= 0x58000 + 240 * 640) return;
+    // the picture it's in: its header is a whole number of rows back (or
+    // none found: just the rows drawn)
+    uint32_t stride = (uint32_t)(width + 4) * 2, hdr = va;
+    int src_row = 0, all = rows;
+    for (int k = 0; k <= 512 - rows; k++) {
+        uint32_t at = va - stride * (uint32_t)k;
+        uint16_t h[4];
+        if (at < 0x88000000u || at > va || !hook_peek(at, h, 8)) break;
+        if (h[0] == width + 4 && h[1] >= k + rows && h[1] <= 512 && !h[2] && !h[3]) { hdr = at; src_row = k; all = h[1]; break; }
+    }
+    static known_t known[4];
+    static int next;
+    uint64_t sh = sample_hash(hdr, width, all);
+    if (!sh) return;
+    known_t *k = NULL;
+    for (int i = 0; i < 4; i++)
+        if (known[i].va == hdr && known[i].width == width && known[i].rows == all && known[i].sample == sh) k = &known[i];
+    if (!k) {
+        k = &known[next++ & 3];
+        free(k->px);
+        *k = (known_t){ hdr, width, all, sh, 0, malloc((size_t)width * all * 2) };
+        if (!k->px || !read_backdrop(hdr, width, all, k->px)) { free(k->px); memset(k, 0, sizeof *k); return; }
+        k->hash = sprite_hash(k->px, (size_t)width * all * 2);
+    }
+    backdrop_draw_t d = { hdr, k->hash, k->px, width, all, src_row, rows, 0, 0, dest >= 0x58000 };
+    d.row = (int)((dest - (d.buffer ? 0x58000 : 0x30000)) / 640) + (int32_t)c->r[5];
+    int s = (int32_t)c->r[4] % width;
+    d.scroll = s < 0 ? s + width : s;
+    for (int i = 0; i < nbd; i++) bd_watchers[i](&d);
+}
+
+/* ---------------------------------------------------------------- */
+/* Watching the background video decoder                            */
+/* ---------------------------------------------------------------- */
+
+static bgframe_watch_fn vf_watchers[MAX_WATCH];
+static int nvf;
+static bool vf_hooked, vf_checked, vf_off;
+static int vf_buffer = -1;          // where the decoder is drawing, -1 none
+static uint32_t vf_reg[32];         // its registers when it was called
+
+// The pictures of the video in use, read again when the video changes
+static uint16_t *vf_px[BGFRAME_PICS];
+static bg_picture_t vf_pics[BGFRAME_PICS];
+static int vf_npics;
+static uint64_t vf_key;
+
+// Where each pixel of the frame came from
+static uint8_t vf_pic_of[320 * 240];
+static int16_t vf_src[320 * 240 * 2];
+
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0]; }
+static uint32_t peek32(uint32_t va) { uint8_t b[4] = { 0 }; hook_peek(va, b, 4); return le32(b); }
+static int floor_shr(int v, int n) { return v >= 0 ? v >> n : -((-v + (1 << n) - 1) >> n); }
+
+// The decoders' mean of two pixels side by side, rounded
+static uint16_t mean555(uint16_t a, uint16_t b) { return (uint16_t)((((a + 0x0421) & 0x7bde) + (b & 0x7bde)) >> 1); }
+
+static bool read_picture(int k, uint32_t va, int width, int rows)
+{
+    size_t n = (size_t)width * rows * 2;
+    uint16_t *px = realloc(vf_px[k], n);
+    if (!px) return false;
+    vf_px[k] = px;
+    if (!hook_peek(va, px, n)) return false;
+    vf_pics[k] = (bg_picture_t){ sprite_hash(px, n), px, width, rows };
+    return true;
+}
+
+// One pixel of the frame: where it came from ({ picture, x, y }), if the
+// picture there gives what the frame shows. b: the pixel to its right for a
+// mean, or NULL.
+static int put_pixel(int p, const uint16_t *out, const int16_t *a, const int16_t *b)
+{
+    if (a[0] < 0 || (b && b[0] < 0)) return 0;
+    const bg_picture_t *A = &vf_pics[a[0]], *B = b ? &vf_pics[b[0]] : NULL;
+    uint16_t va = A->pixels[a[2] * A->width + a[1]];
+    uint16_t v = b ? mean555(va, B->pixels[b[2] * B->width + b[1]]) : va;
+    if (v != out[p]) return 0;
+    vf_pic_of[p] = (uint8_t)(a[0] + 1);
+    // a mean of neighbours sits between them; of two places, at the first
+    vf_src[2 * p] = (int16_t)(2 * a[1] + (b && b[0] == a[0] && b[1] == a[1] + 1 && b[2] == a[2]));
+    vf_src[2 * p + 1] = a[2];
+    return 1;
+}
+
+/* KI1's videos (BGVIDEO_BLOCKS). The decoder's variables: the address of
+   the pictures (320x240 each, one after another), of the video's header,
+   then of each frame. The header (big-endian): at 8 the number of frames,
+   at 12 + 4i where frame i's shifts are, from the header. A frame: int16
+   kind (negative: the picture as it is), int16 picture, then for each 4x4
+   block, left to right and down, where it comes from: 18 bits each, a pixel
+   number in that picture and the ones after it, the first bit the top one
+   of a 32-bit word.
+   Between frame i and the next, k1 % 8 = p eighths on, each 8x8 tile moves
+   sideways by (shift * p >> 3) half pixels: a signed byte per tile. */
+static int blocks_frame(const uint16_t *out, uint32_t hdr, const uint8_t *h, int pos);
+
+static int blocks_map(const uint16_t *out, int pos)
+{
+    uint32_t vars = game.bgvideo_vars, hdr = vf_reg[23];     // s7
+    uint8_t h[256];
+    if (!hook_peek(hdr, h, sizeof h)) return -1;
+    int count = (int)be32(h + 8);
+    if (count < 1 || count > 1000) return -1;
+    uint32_t base = peek32(vars);
+    uint64_t key = sprite_hash(h, sizeof h) ^ base;
+    if (key != vf_key) {            // a new video: its pictures
+        vf_key = 0;
+        int most = 0;
+        for (int i = 0; i < count; i++) {
+            uint8_t f[4];
+            if (!hook_peek(peek32(vars + 8 + 4 * (uint32_t)i), f, 4)) return -1;
+            int pic = (int16_t)(f[2] | f[3] << 8);
+            if (pic < 0 || pic >= BGFRAME_PICS) return -1;
+            if (pic >= most) most = pic + 1;
+        }
+        for (int k = 0; k < most; k++)
+            if (!read_picture(k, base + (uint32_t)k * 320 * 240 * 2, 320, 240)) return -1;
+        vf_npics = most;
+        vf_key = key;
+    }
+    // past the end: held at the last frame, or on one stage round again;
+    // whichever the pixels match
+    int good = blocks_frame(out, hdr, h, pos < count * 8 ? pos : count * 8);
+    if (pos > count * 8 && good < 320 * 240 / 2) {
+        memset(vf_pic_of, 0, sizeof vf_pic_of);
+        good = blocks_frame(out, hdr, h, pos % (count * 8));
+    }
+    return good;
+}
+
+static int blocks_frame(const uint16_t *out, uint32_t hdr, const uint8_t *h, int pos)
+{
+    uint32_t vars = game.bgvideo_vars;
+    int i = pos >> 3, p = pos & 7;
+    if (i >= (int)be32(h + 8)) return -1;
+    uint32_t f = peek32(vars + 8 + 4 * (uint32_t)i);
+    uint8_t fh[4], mv[40 * 30], o[4];
+    static uint8_t bits[80 * 60 * 18 / 8 + 8];
+    if (!hook_peek(f, fh, 4) || !hook_peek(hdr + 12 + 4 * (uint32_t)(p ? i : 0), o, 4) || !hook_peek(hdr + be32(o), mv, sizeof mv))
+        return -1;
+    int kind = (int16_t)(fh[0] | fh[1] << 8), pic = (int16_t)(fh[2] | fh[3] << 8);
+    if (pic < 0 || pic >= vf_npics || (kind >= 0 && !hook_peek(f + 4, bits, sizeof bits))) return -1;
+    static int16_t stage[320 * 8][3];   // a row of tiles before they move: from where
+    int word = 0, bit = 0, good = 0;
+    for (int ty = 0; ty < 30; ty++) {
+        for (int r = 0; r < 8; r++)
+            for (int x = 0; x < 320; x++) {
+                int16_t *st = stage[r * 320 + x];
+                st[0] = kind < 0 ? (int16_t)pic : -1; st[1] = (int16_t)x; st[2] = (int16_t)(ty * 8 + r);
+            }
+        for (int br = 0; kind >= 0 && br < 2; br++)
+            for (int bx = 0; bx < 80; bx++) {
+                uint32_t v = (le32(bits + 4 * word) << bit) >> 14;
+                if (bit >= 15) v |= le32(bits + 4 * word + 4) >> (46 - bit);
+                if ((bit += 18) >= 32) { bit &= 31; word++; }
+                for (int dy = 0; dy < 4; dy++)
+                    for (int dx = 0; dx < 4; dx++) {
+                        uint32_t o = v + (uint32_t)(dy * 320 + dx), k = (uint32_t)pic + o / (320 * 240);
+                        int16_t *st = stage[(br * 4 + dy) * 320 + bx * 4 + dx];
+                        o %= 320 * 240;
+                        if (k < (uint32_t)vf_npics) { st[0] = (int16_t)k; st[1] = (int16_t)(o % 320); st[2] = (int16_t)(o / 320); }
+                    }
+            }
+        for (int tx = 0; tx < 40; tx++) {
+            int sh = floor_shr((int8_t)mv[ty * 40 + tx] * p, 3), half = sh & 1;
+            sh = floor_shr(sh, 1);
+            for (int r = 0; r < 8; r++)
+                for (int c = 0; c < 8; c++) {
+                    int x = tx * 8 + c, xs = x + sh, px = (ty * 8 + r) * 320 + x;
+                    if (xs < 0 || xs + half >= 320) continue;
+                    good += put_pixel(px, out, stage[r * 320 + xs], half ? stage[r * 320 + xs + 1] : NULL);
+                }
+        }
+    }
+    return good;
+}
+
+static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)link; (void)user;
+    if (vf_off) return;
+    if (!vf_checked) {
+        uint32_t op;
+        if (!hook_peek(game.bgvideo + 16, &op, 4)) return;
+        if (op != game.bgvideo_op) { vf_off = true; return; }
+        vf_checked = true;
+    }
+    if (pc == game.bgvideo) {       // called: k0 is the framebuffer, k1 the position
+        uint32_t dest = (uint32_t)c->r[26] & 0x1fffffff;
+        vf_buffer = dest == 0x30000 ? 0 : dest == 0x58000 ? 1 : -1;
+        for (int i = 0; i < 32; i++) vf_reg[i] = (uint32_t)c->r[i];
+        return;
+    }
+    if (vf_buffer < 0) return;      // returned: the frame is there
+    static uint16_t px[320 * 240];
+    bgframe_draw_t d = { px, vf_buffer, 0, { { 0 } }, vf_pic_of, vf_src };
+    vf_buffer = -1;
+    if (!hook_peek(d.buffer ? 0x80058000u : 0x80030000u, px, sizeof px)) return;
+    memset(vf_pic_of, 0, sizeof vf_pic_of);
+    int pos = (int)vf_reg[27];
+    if (pos < 0) pos = 0;
+    int n = game.bgvideo_format == BGVIDEO_BLOCKS ? blocks_map(px, pos) : -1;
+    if (n < 0) { memset(vf_pic_of, 0, sizeof vf_pic_of); vf_npics = 0; vf_key = 0; }
+    d.npics = vf_npics;
+    memcpy(d.pic, vf_pics, sizeof d.pic);
+    for (int i = 0; i < nvf; i++) vf_watchers[i](&d);
+}
+
+bool bgframes_watch(bgframe_watch_fn fn)
+{
+    if (!game.bgvideo || nvf == MAX_WATCH) return false;
+    vf_watchers[nvf++] = fn;
+    if (!vf_hooked) vf_hooked = hook_add(game.bgvideo, on_bgvideo, NULL) && hook_add(game.bgvideo_ret, on_bgvideo, NULL);
+    return vf_hooked;
+}
+
+bool backdrops_watch(backdrop_watch_fn fn)
+{
+    if (!game.backdrop || nbd == MAX_WATCH) return false;
+    bd_watchers[nbd++] = fn;
+    if (!bd_hooked) bd_hooked = hook_add(game.backdrop, on_backdrop, NULL);
+    return bd_hooked;
+}
+
+/* ---------------------------------------------------------------- */
 /* Capture and extraction                                           */
 /* ---------------------------------------------------------------- */
 
@@ -194,6 +498,26 @@ static void capture(const sprite_draw_t *d)
             d->x, d->y, d->sx, d->sy, d->mirrored, d->upside_down, d->mode, d->buffer, d->va);
 }
 
+// backdrop_<hash>.bin: int16 width and rows, then the pixels
+static void save_backdrop(uint64_t h, const uint16_t *px, int width, int rows)
+{
+    if (!first_sight(h)) return;
+    char path[1100];
+    snprintf(path, sizeof path, "%s/backdrop_%016llx.bin", dir, (unsigned long long)h);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    int16_t hd[2] = { (int16_t)width, (int16_t)rows };
+    fwrite(hd, 2, 2, f);
+    fwrite(px, 2, (size_t)width * rows, f);
+    fclose(f);
+}
+
+static void capture_backdrop(const backdrop_draw_t *d) { save_backdrop(d->hash, d->pixels, d->width, d->rows); }
+static void capture_bgframe(const bgframe_draw_t *d)
+{
+    for (int i = 0; i < d->npics; i++) save_backdrop(d->pic[i].hash, d->pic[i].pixels, d->pic[i].width, d->pic[i].rows);
+}
+
 static void close_draws(void) { if (draws) fclose(draws); }
 
 void sprites_debug_init(void)
@@ -208,6 +532,8 @@ void sprites_debug_init(void)
     fprintf(draws, "# frame sprite palette x y scale_x scale_y mirrored upside_down mode buffer address\n");
     atexit(close_draws);
     sprites_watch(capture);
+    backdrops_watch(capture_backdrop);
+    bgframes_watch(capture_bgframe);
 }
 
 // A palette block on the disk: 256 bytes on a 256-byte boundary, colour 0
@@ -234,22 +560,35 @@ int sprites_extract(const char *out)
     FILE *idx = fopen(path, "w");
     if (!idx) { fprintf(stderr, "cannot write %s\n", path); return -1; }
     fprintf(idx, "# kind offset hash [width height origin_x origin_y glow]\n");
-    // a window of the image, with room for a sprite running past its end
-    enum { WIN = 8 << 20, OVER = MAX_SPRITE };
+    // a window of the image, with room for a sprite or backdrop running past its end
+    enum { WIN = 8 << 20, OVER = 4100 * 512 * 2 };
     uint8_t *buf = malloc(WIN + OVER);
+    uint16_t *px = malloc(4096 * 512 * 2);
     uint64_t size = ide_image_size(), next = 0;
-    int nspr = 0, npal = 0;
+    int nspr = 0, npal = 0, nbd = 0;
     for (uint64_t base = 0; base < size; base += WIN) {
         size_t n = size - base < (uint64_t)WIN + OVER ? (size_t)(size - base) : (size_t)WIN + OVER;
         ide_read_image(base, buf, n);
         size_t lim = size - base < WIN ? (size_t)(size - base) : WIN, o;
-        for (o = next > base ? (size_t)(next - base) : 0; o < lim; o += 4) {
+        for (o = next > base ? (size_t)(next - base) : 0; o < lim; o += 2) {
+            int w, r;
+            if (backdrop_check(buf + o, n - o, &w, &r)) {
+                for (int y = 0; y < r; y++)
+                    for (int x = 0; x < w; x++) px[y * w + x] = (uint16_t)rd16(buf + o + ((size_t)y * (w + 4) + x) * 2);
+                uint64_t h = sprite_hash(px, (size_t)w * r * 2);
+                save_backdrop(h, px, w, r);
+                fprintf(idx, "backdrop %llx %016llx %d %d\n", (unsigned long long)(base + o), (unsigned long long)h, w, r);
+                nbd++;
+                o += (size_t)(w + 4) * r * 2 - 2;
+                continue;
+            }
+            if (o & 2) continue;            // sprites and palettes are word aligned
             if (!(o & 255) && o + 256 <= n && is_palette(buf + o)) {
                 uint64_t h = sprite_hash(buf + o, 256);
                 save("pal", h, buf + o, 256);
                 fprintf(idx, "pal %llx %016llx\n", (unsigned long long)(base + o), (unsigned long long)h);
                 npal++;
-                o += 252;
+                o += 254;
                 continue;
             }
             bool glow;
@@ -260,12 +599,13 @@ int sprites_extract(const char *out)
             fprintf(idx, "sprite %llx %016llx %d %d %d %d %d\n", (unsigned long long)(base + o),
                     (unsigned long long)h, rd16(buf + o + 4), rd16(buf + o + 6), rd16(buf + o), rd16(buf + o + 2), glow);
             nspr++;
-            o += (len + 3) / 4 * 4 - 4;
+            o += (len + 3) / 4 * 4 - 2;
         }
         next = base + o;            // past lim if a sprite ran over the window's end
-        fprintf(stderr, "\rextract: %3d%%  %d sprites, %d palettes", (int)((base + lim) * 100 / size), nspr, npal);
+        fprintf(stderr, "\rextract: %3d%%  %d sprites, %d palettes, %d backdrops", (int)((base + lim) * 100 / size), nspr, npal, nbd);
     }
     fprintf(stderr, "\n");
+    free(px);
     free(buf);
     fclose(idx);
     return nspr;

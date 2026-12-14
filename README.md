@@ -306,11 +306,11 @@ Without OpenGL the game falls back to plain SDL drawing (sharp or smooth).
 
 ### HD sprites (experimental)
 
-The fighters, their effects and the scoreboard can be drawn from upscaled
-art at your display's full resolution, 4K included, over the original
-backgrounds. The art is made on your PC from your own game files, and stays
-there: nothing of the game is downloaded or shipped. You need Python 3 with
-numpy and Pillow, and for real detail an AI upscaler,
+The fighters, their effects, the scoreboard and the stage backgrounds can
+be drawn from upscaled art at your display's full resolution, 4K included.
+The art is made on your PC from your own game files, and stays there:
+nothing of the game is downloaded or shipped. You need Python 3 with numpy
+and Pillow, and for real detail an AI upscaler,
 [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases) (the
 `realesrgan-ncnn-vulkan` program for your system; it runs on the GPU).
 
@@ -320,11 +320,19 @@ numpy and Pillow, and for real detail an AI upscaler,
 The pack goes in `hd/ki1` or `hd/ki2` beside the program (in the data
 folder), and `hd_sprites = yes` in the `[video]` section turns it on. Each
 sprite keeps the game's colours as they change (fades, flashes, costumes).
-Shadows, glows and see-through effects are still drawn as before, and a
-sprite whose art hasn't loaded yet shows the original until it has. It
-doesn't apply while a shader preset is on. `--only-captured` with
-`--capture DIR` (folders recorded with `KI2_SPRITES=DIR`) limits the pack to
-the characters seen in a recording, for a quick test.
+
+Most stages play their background from a video made of a few pictures of
+the stage. Those can't be found on the disk beforehand: the first time you
+see a stage, its pictures are saved in the pack's `todo` folder, and running
+the upscaler again adds them (`--backgrounds-only` does just that, in a
+minute or so). Killer Instinct 2's videos aren't done yet.
+
+Shadows, glows and see-through effects are still drawn as before, as are
+the floors, and anything whose art hasn't loaded yet shows the original
+until it has. It doesn't apply while a shader preset is on.
+`--only-captured` with `--capture DIR` (folders recorded with
+`KI2_SPRITES=DIR`) limits the pack to the characters seen in a recording,
+for a quick test.
 
 ## Training mode
 

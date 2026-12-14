@@ -49,6 +49,51 @@ typedef struct {
 
 typedef void (*sprite_watch_fn)(const sprite_draw_t *d);
 
+// A backdrop: one of the stage's wide 15-bit pictures, whose rows are
+// copied to the screen scrolled sideways (wrapping round) for parallax. In
+// memory and on the disk a picture starts with int16 stride (width + 4) and
+// rows, and two zeros, read as if they were its first pixels; row r column
+// c is the pixel at stride * r + c.
+typedef struct {
+    uint32_t va;                // the picture (its header)
+    uint64_t hash;              // of its pixels: width x rows, as read
+    const uint16_t *pixels;     // width x rows, BGR555, valid during the callback
+    int width, rows;
+    int src_row, draw_rows;     // the rows drawn: src_row .. + draw_rows
+    int scroll;                 // screen column 0 shows picture column scroll (0..width-1)
+    int row;                    // the screen row src_row goes to (may be < 0)
+    int buffer;                 // the framebuffer it draws into
+} backdrop_draw_t;
+
+typedef void (*backdrop_watch_fn)(const backdrop_draw_t *d);
+bool backdrops_watch(backdrop_watch_fn fn);
+
+// A frame of a stage's background video, as the game's decoder left it: the
+// whole framebuffer, drawn before anything else of the frame. The decoder
+// pieces each frame together from a few full pictures of the stage (camera
+// views; about 7 a stage), in blocks or runs moved about and shifted by
+// half pixels as the camera pans: src says where each pixel came from.
+#define BGFRAME_PICS 16
+
+typedef struct {
+    uint64_t hash;              // of its pixels (BGR555)
+    const uint16_t *pixels;
+    int width, rows;
+} bg_picture_t;
+
+typedef struct {
+    const uint16_t *pixels;     // the frame: 320x240, BGR555, valid during the callback
+    int buffer;
+    int npics;                  // every picture of the video
+    bg_picture_t pic[BGFRAME_PICS];
+    const uint8_t *pic_of;      // 320x240: 1 + the picture each pixel came from, 0 unknown
+    const int16_t *src;         // 320x240 x 2: where in it: x in half pixels (odd: the
+                                // mean of two pixels side by side), y
+} bgframe_draw_t;
+
+typedef void (*bgframe_watch_fn)(const bgframe_draw_t *d);
+bool bgframes_watch(bgframe_watch_fn fn);
+
 // Call fn at every call of the blitter, before it draws. False if the
 // profile doesn't know the blitter. Watchers only read.
 bool sprites_watch(sprite_watch_fn fn);
@@ -61,11 +106,16 @@ bool sprite_is_glow_mode(int mode);
 
 // KI2_SPRITES=DIR: write every draw (one line each) to DIR/draws.txt, and each
 // sprite and palette seen to DIR/sprite_<hash>.bin and DIR/pal_<hash>.bin
-// (tools/sprites.py turns them into PNGs). These files are made from the
-// game's data: keep them on this machine. Called by main.c at startup.
+// (tools/sprites.py turns them into PNGs), and each backdrop or picture of a
+// background video to DIR/backdrop_<hash>.bin (int16 width and rows, then
+// the pixels, width x rows). These files are made from the game's data: keep them on this
+// machine. Called by main.c at startup.
 void sprites_debug_init(void);
 
-// --extract-sprites DIR: find every sprite and palette on the disk image
-// (open) and write them to DIR as above, with DIR/disk.txt listing where
-// each was found. Returns the number of sprites.
+// --extract-sprites DIR: find every sprite, palette and backdrop on the disk
+// image (open) and write them to DIR as above, with DIR/disk.txt listing
+// where each was found. Returns the number of sprites.
 int sprites_extract(const char *dir);
+
+// Is there a backdrop picture at p (n bytes)? Its width and rows if so.
+bool backdrop_check(const uint8_t *p, size_t n, int *width, int *rows);

@@ -5,6 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// How a game's stage videos are made (sprites.c)
+enum { BGVIDEO_NONE, BGVIDEO_BLOCKS, BGVIDEO_RUNS };
+
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
     const char *rom;            // boot ROM file name
@@ -73,6 +76,16 @@ typedef struct {
     // whose bit 0 picks the one at 0x58000. blit 0 = not known.
     uint32_t blit, blit_op, blit_palette, blit_dest;
     bool blit_dest_ptr;
+    // The backdrop blitter (sprites.c): copies rows of a wide 15-bit picture
+    // to the screen, scrolled; backdrop_op is the instruction 16 bytes in.
+    uint32_t backdrop, backdrop_op;
+    // The decoder of the stages' background videos (sprites.c), which fills
+    // a whole framebuffer: its address, the instruction 16 bytes in, where it
+    // returns to, how the videos are made (BGVIDEO_*) and where the
+    // decoder's variables are. It is called with k0 = the framebuffer and
+    // k1 = the position: frame k1 / 8, and k1 % 8 eighths of the way on.
+    uint32_t bgvideo, bgvideo_op, bgvideo_ret, bgvideo_vars;
+    int bgvideo_format;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

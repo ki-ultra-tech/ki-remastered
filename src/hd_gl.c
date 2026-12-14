@@ -1,4 +1,4 @@
-// HD sprites, the OpenGL side: loading the art and drawing it (see hd.h).
+// HD sprites and backdrops, the OpenGL side: loading the art and drawing it (see hd.h).
 #include "hd.h"
 #include "gl_funcs.h"
 #include "png.h"
@@ -16,6 +16,7 @@ enum { A_NONE, A_LOADING, A_DECODED, A_READY, A_MISSING };
 
 typedef struct {
     uint64_t hash;
+    bool backdrop;                  // bg_<hash>.png, no palette or colour indices
     int state, w, h;
     uint8_t *rgba;                  // decoded, not yet uploaded
     uint16_t *ref;                  // the palette the art was made with
@@ -33,10 +34,13 @@ static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
 
-static GLuint prog, prog_copy, tex_cover, tex_pal, tex_pic;
-static uint8_t cover[320 * 240];
+static GLuint prog, prog_bd, prog_copy, tex_cover, tex_pal, tex_pic, tex_mask, tex_src;
+static uint8_t cover[320 * 240], bd_mask[320 * 240];
 static hd_item_t items[MAX_ITEMS];
 static int nitems;
+static hd_backdrop_t bds[4];
+static int nbd;
+static bool bd_ready[4];
 
 static art_t *slot(uint64_t hash)
 {
@@ -45,18 +49,21 @@ static art_t *slot(uint64_t hash)
     return &arts[i];
 }
 
-// The art and its palette from the pack; either NULL if missing.
-static void load(uint64_t hash, uint8_t **rgba, uint16_t **ref, int *w, int *h)
+// The art and its palette from the pack; false if missing.
+static bool load(uint64_t hash, bool backdrop, uint8_t **rgba, uint16_t **ref, int *w, int *h)
 {
     char path[1200];
-    snprintf(path, sizeof path, "%s/%016llx.png", hd_pack_dir(), (unsigned long long)hash);
+    snprintf(path, sizeof path, "%s/%s%016llx.png", hd_pack_dir(), backdrop ? "bg_" : "", (unsigned long long)hash);
     int n;
     *rgba = stbi_load(path, w, h, &n, 4);
+    *ref = NULL;
+    if (backdrop) return *rgba != NULL;
     snprintf(path, sizeof path, "%s/%016llx.pal", hd_pack_dir(), (unsigned long long)hash);
     *ref = malloc(256);
     FILE *f = fopen(path, "rb");
     if (!f || fread(*ref, 1, 256, f) != 256) { free(*ref); *ref = NULL; }
     if (f) fclose(f);
+    return *rgba && *ref;
 }
 
 static int worker(void *u)
@@ -67,12 +74,13 @@ static int worker(void *u)
         while (qhead == qtail) SDL_CondWait(cv, mu);
         art_t *a = &arts[queue[qhead++ % QN]];
         uint64_t hash = a->hash;
+        bool backdrop = a->backdrop;
         SDL_UnlockMutex(mu);
         uint8_t *px; uint16_t *ref; int w = 0, h = 0;
-        load(hash, &px, &ref, &w, &h);
+        bool ok = load(hash, backdrop, &px, &ref, &w, &h);
         SDL_LockMutex(mu);
         a->rgba = px; a->ref = ref; a->w = w; a->h = h;
-        a->state = px && ref ? A_DECODED : A_MISSING;
+        a->state = ok ? A_DECODED : A_MISSING;
         if (a->state == A_MISSING) { stbi_image_free(px); free(ref); a->rgba = NULL; a->ref = NULL; }
         SDL_UnlockMutex(mu);
     }
@@ -94,14 +102,20 @@ static GLuint texture(GLint filter)
 static void upload(art_t *a, const uint8_t *index, int w, int h)
 {
     p_glActiveTexture(GL_TEXTURE0);
-    a->art = texture(GL_LINEAR_MIPMAP_LINEAR);
+    // a backdrop: no mipmaps, since where its pixels come from jumps about
+    // (a stage video's blocks), which would pick tiny ones along the joins
+    a->art = texture(a->backdrop ? GL_LINEAR : GL_LINEAR_MIPMAP_LINEAR);
+    if (a->backdrop) p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);   // it wraps round
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, a->w, a->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, a->rgba);
-    p_glGenerateMipmap(GL_TEXTURE_2D);
-    a->idx = texture(GL_NEAREST);
-    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, w, h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, index);
-    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    a->bytes = (size_t)a->w * a->h * 16 / 3 + (size_t)w * h;    // with mipmaps
+    if (!a->backdrop) p_glGenerateMipmap(GL_TEXTURE_2D);
+    a->bytes = (size_t)a->w * a->h * 4 * (a->backdrop ? 3 : 4) / 3;    // with mipmaps
+    if (index) {
+        a->idx = texture(GL_NEAREST);
+        p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        p_glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, w, h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, index);
+        p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        a->bytes += (size_t)w * h;
+    }
     resident += a->bytes;
     stbi_image_free(a->rgba);
     a->rgba = NULL;
@@ -109,12 +123,13 @@ static void upload(art_t *a, const uint8_t *index, int w, int h)
     uploads++;
 }
 
-// hd_prepare asks: is this sprite's art ready to draw? Starts loading it if not.
-static bool ready(uint64_t hash, const uint8_t *index, int w, int h)
+// Is this art ready to draw? Starts loading it if not. A sprite's colour
+// indices (w x h) go with it; a backdrop (index NULL) is w x h pixels.
+static bool ready_art(uint64_t hash, const uint8_t *index, int w, int h)
 {
     SDL_LockMutex(mu);
     art_t *a = slot(hash);
-    if (!a->hash) { a->hash = hash; a->state = A_NONE; }
+    if (!a->hash) { a->hash = hash; a->state = A_NONE; a->backdrop = !index; }
     int st = a->state;
     if (st == A_NONE && !wait_load) {
         if (qtail - qhead < QN) { a->state = A_LOADING; queue[qtail++ % QN] = (int)(a - arts); SDL_CondSignal(cv); }
@@ -122,14 +137,16 @@ static bool ready(uint64_t hash, const uint8_t *index, int w, int h)
     }
     SDL_UnlockMutex(mu);
     if (st == A_NONE) {             // wait_load: here and now
-        load(hash, &a->rgba, &a->ref, &a->w, &a->h);
-        if (!a->rgba || !a->ref) { stbi_image_free(a->rgba); free(a->ref); a->rgba = NULL; a->ref = NULL; a->state = A_MISSING; return false; }
+        if (!load(hash, a->backdrop, &a->rgba, &a->ref, &a->w, &a->h)) {
+            stbi_image_free(a->rgba); free(a->ref); a->rgba = NULL; a->ref = NULL; a->state = A_MISSING;
+            return false;
+        }
         st = a->state = A_DECODED;
     }
     if (st == A_DECODED && (wait_load || uploads < UPLOADS_PER_FRAME)) {
         // the art must have the sprite's shape, or it's from another pack
         if ((long)a->w * h != (long)a->h * w || a->w < w) {
-            fprintf(stderr, "hd: %016llx.png is %dx%d, the sprite %dx%d: not used\n", (unsigned long long)hash, a->w, a->h, w, h);
+            fprintf(stderr, "hd: art %016llx is %dx%d, the original %dx%d: not used\n", (unsigned long long)hash, a->w, a->h, w, h);
             stbi_image_free(a->rgba); a->rgba = NULL;
             a->state = A_MISSING;
             return false;
@@ -142,6 +159,8 @@ static bool ready(uint64_t hash, const uint8_t *index, int w, int h)
     return true;
 }
 
+static bool ready(uint64_t hash, const uint8_t *index, int w, int h) { return ready_art(hash, index, w, h); }
+
 // Over the budget: let go of the art drawn longest ago (not this frame's).
 static void evict(void)
 {
@@ -151,7 +170,8 @@ static void evict(void)
             if (arts[i].state == A_READY && arts[i].used < frame && (!old || arts[i].used < old->used)) old = &arts[i];
         if (!old) return;
         p_glDeleteTextures(1, &old->art);
-        p_glDeleteTextures(1, &old->idx);
+        if (old->idx) p_glDeleteTextures(1, &old->idx);
+        old->idx = 0;
         free(old->ref);
         old->ref = NULL;
         resident -= old->bytes;
@@ -184,6 +204,23 @@ static const char *fs_hd =
     "    float i = texture2D(idx, tc).r * 255.0;\n"
     "    if (i < 127.5) c.rgb += texture2D(pal, vec2((floor(i + 0.5) + 0.5) / 128.0, row)).rgb * 2.0 - 1.0;\n"
     "    gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a);\n"
+    "}\n";
+
+// A backdrop, or a picture a stage video is made of, where the picture still
+// shows it: each pixel from where the source map says it came from (x in
+// half pixels), and within it as far across as this point is.
+static const char *fs_bd =
+    "#version 120\n"
+    "uniform sampler2D art, mask, src;\n"
+    "uniform float layer;\n"
+    "uniform vec2 size;\n"
+    "varying vec2 tc, pic;\n"
+    "void main() {\n"
+    "    vec2 n = floor(pic), at = (n + 0.5) / vec2(320.0, 240.0);\n"
+    "    if (abs(texture2D(mask, at).r * 255.0 - layer) > 0.5) discard;\n"
+    "    vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
+    "    vec2 from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
+    "    gl_FragColor = vec4(texture2D(art, from / size).rgb, 1.0);\n"
     "}\n";
 
 static const char *vs_copy =
@@ -234,7 +271,11 @@ bool hd_gl_init(void)
 {
     if (ready_gl) return true;
     if (!hd_enabled()) return false;
-    if (!(prog = program(vs_hd, fs_hd)) || !(prog_copy = program(vs_copy, fs_copy))) return false;
+    if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_copy = program(vs_copy, fs_copy))) return false;
+    p_glUseProgram(prog_bd);
+    p_glUniform1i(p_glGetUniformLocation(prog_bd, "art"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_bd, "mask"), 2);
+    p_glUniform1i(p_glGetUniformLocation(prog_bd, "src"), 1);
     p_glUseProgram(prog);
     p_glUniform1i(p_glGetUniformLocation(prog, "art"), 0);
     p_glUniform1i(p_glGetUniformLocation(prog, "idx"), 1);
@@ -246,6 +287,12 @@ bool hd_gl_init(void)
     p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, 320, 240, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, NULL);
     p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    tex_mask = texture(GL_NEAREST);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, 320, 240, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, NULL);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    tex_src = texture(GL_NEAREST);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 320, 240, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pal = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pic = texture(GL_NEAREST);
@@ -269,10 +316,28 @@ bool hd_gl_prepare(uint32_t *picture)
     if (!ready_gl) return false;
     frame++;
     uploads = 0;
-    nitems = hd_prepare(picture, cover, items, MAX_ITEMS, ready);
+    static int16_t bd_src[320 * 240 * 2];
+    nitems = hd_prepare(picture, cover, items, MAX_ITEMS, ready, bd_mask, bd_src, bds, &nbd);
+    int nready = 0;
+    for (int i = 0; i < nbd; i++) nready += bd_ready[i] = ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows);
     if (stats && frame % 120 == 0)
-        fprintf(stderr, "hd: frame %llu, %d drawn in HD, %zu MB of art on the GPU\n", (unsigned long long)frame, nitems, resident >> 20);
-    if (!nitems) return false;
+        fprintf(stderr, "hd: frame %llu, %d sprites and %d backdrops drawn in HD, %zu MB of art on the GPU\n",
+                (unsigned long long)frame, nitems, nready, resident >> 20);
+    if (nready) {
+        p_glActiveTexture(GL_TEXTURE0);
+        p_glBindTexture(GL_TEXTURE_2D, tex_mask);
+        p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_LUMINANCE, GL_UNSIGNED_BYTE, bd_mask);
+        p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        static uint8_t src[320 * 240][4];
+        for (int p = 0; p < 320 * 240; p++) {
+            uint16_t x = (uint16_t)bd_src[2 * p], y = (uint16_t)bd_src[2 * p + 1];
+            src[p][0] = (uint8_t)x; src[p][1] = (uint8_t)(x >> 8); src[p][2] = (uint8_t)y; src[p][3] = (uint8_t)(y >> 8);
+        }
+        p_glBindTexture(GL_TEXTURE_2D, tex_src);
+        p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    } else nbd = 0;
+    if (!nitems) { evict(); return nbd > 0; }
     static uint8_t pal[256][128][4];
     for (int k = 0; k < nitems; k++) {
         const art_t *a = slot(items[k].hash);
@@ -294,9 +359,37 @@ bool hd_gl_prepare(uint32_t *picture)
     return true;
 }
 
+static void draw_backdrops(void)
+{
+    p_glUseProgram(prog_bd);
+    p_glActiveTexture(GL_TEXTURE2);
+    p_glBindTexture(GL_TEXTURE_2D, tex_mask);
+    p_glActiveTexture(GL_TEXTURE1);
+    p_glBindTexture(GL_TEXTURE_2D, tex_src);
+    p_glDisable(GL_BLEND);
+    GLint u_layer = p_glGetUniformLocation(prog_bd, "layer"), u_size = p_glGetUniformLocation(prog_bd, "size");
+    static const GLfloat pos[8] = { 0, 240, 320, 240, 0, 0, 320, 0 };
+    p_glEnableVertexAttribArray(0);
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
+    p_glDisableVertexAttribArray(1);
+    p_glVertexAttrib4f(1, 0, 0, 0, 1);
+    for (int i = 0; i < nbd; i++) {
+        if (!bd_ready[i]) continue;
+        const hd_backdrop_t *b = &bds[i];
+        p_glActiveTexture(GL_TEXTURE0);
+        p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
+        p_glUniform1f(u_layer, (GLfloat)b->layer);
+        p_glUniform2f(u_size, (GLfloat)b->width, (GLfloat)b->rows);
+        p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    p_glActiveTexture(GL_TEXTURE0);
+}
+
 void hd_gl_draw(void)
 {
-    if (!ready_gl || !nitems) return;
+    if (!ready_gl) return;
+    if (nbd) draw_backdrops();
+    if (!nitems) return;
     p_glUseProgram(prog);
     p_glActiveTexture(GL_TEXTURE2);
     p_glBindTexture(GL_TEXTURE_2D, tex_cover);

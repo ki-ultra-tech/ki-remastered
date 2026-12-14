@@ -1,5 +1,6 @@
 // HD sprites: the game's sprites drawn again from upscaled art, at the
 // display's resolution, over a picture with the original sprites taken out.
+// The stage's backdrops too, wherever the picture still shows them.
 //
 // The emulation is untouched: a read-only watcher on the sprite blitter
 // (sprites.h) lists each framebuffer's draws, with the pixels under each one
@@ -27,6 +28,14 @@ typedef struct {
     uint16_t palette[128];      // the game's palette for it (BGR555)
 } hd_item_t;
 
+// A picture to draw where the mask holds its layer, from the place the
+// source map gives (backdrops, and the pictures stage videos are made of).
+typedef struct {
+    uint64_t hash;
+    int width, rows;
+    int layer;                  // 1, 2, ...
+} hd_backdrop_t;
+
 // Start watching, with the art in pack_dir. False if the game's blitter
 // isn't known.
 bool hd_init(const char *pack_dir);
@@ -38,9 +47,13 @@ void hd_vblank(int buffer);     // mem.c: the picture of this buffer was taken
 // (xrgb, 320x240), a cover map (320x240: the order of the last thing that
 // isn't HD drawn there; 255 = something else drew there last) and the HD
 // sprites in drawing order. ready(hash) says if a sprite's art is loaded,
-// loading it if it can. Returns the number of items.
+// loading it if it can. Returns the number of items. Also the backdrops
+// drawn, a mask (320x240) of where the picture still shows each (its layer,
+// 0 none) and a source map (320x240 x 2) of where in it each pixel is from:
+// x in half pixels (odd: between two), y.
 int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
-               bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h));
+               bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h),
+               uint8_t *bd_mask, int16_t *bd_src, hd_backdrop_t *bds, int *nbd);
 
 // The OpenGL side (hd_gl.c), used by video.c once its context exists.
 // Art is loaded on a worker thread; a sprite is drawn the old way until its
