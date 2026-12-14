@@ -39,6 +39,7 @@ typedef struct {
     bool hd_sprites;           // draw sprites from the HD pack in data_dir()/hd/<game>/ (hd.h)
     int  glow;                 // effects (fx.h): bloom round glows, 0 off, 1 subtle, 2 strong
     bool soft_shadows;
+    int  stage_life;           // weather and air over the stages (life.h): 0 off, 1 subtle, 2 strong
 
     int  volume;               // 0-100
     int  audio_latency_ms;

@@ -2,6 +2,22 @@
 // L1.4 code and were found by diffing deterministic runs.
 #include "game.h"
 
+// Stage life (life.h), by the game's stage number: what each looks like
+// it would have in the air. Rows were picked from fight frames.
+static const stage_life_t ki2_life[] = {
+    // stage particles                                      wind  mist      haze  ground  horizon  heat   storm
+    {   1, { { LIFE_RAIN, 80 } },                           -20, 0x7b9384,  35,  40, 130, false, true  }, // the jungle swamp
+    {   3, { { LIFE_SNOW, 90 } },                            18, 0xe4ecf8,  35,  30, 140, false, false }, // the wreck in the snow
+    {   4, { { LIFE_FIREFLIES, 50 }, { LIFE_DUST, 40 } },     3, 0x6c9360,  30,  35, 140, false, false }, // the wreck in the jungle
+    {   5, { { LIFE_PETALS, 50 } },                          14, 0xe8f0f4,  35,  30, 150, false, false }, // the waterfall
+    {   6, { { LIFE_DUST, 50 } },                             2, 0x7b6348,  20,  40, 150, false, false }, // the dungeon
+    {   7, { { LIFE_EMBERS, 80 }, { LIFE_ASH, 50 } },        10, 0xcc543c,  30,  20, 130, false, false }, // the burning city
+    {   8, { { LIFE_SNOW, 25 } },                            22, 0xe8eef8,  40,   0, 130, false, false }, // the temple's roof
+    {  11, { { LIFE_EMBERS, 60 }, { LIFE_ASH, 25 } },         6, 0xfc6c3c,  30,  25, 150, true,  false }, // the stones at sunset
+    {  12, { { LIFE_RAIN, 100 } },                          -40, 0x636c84,  30,  30, 140, false, true  }, // the ship in a storm
+    {  15, { { LIFE_SPARKS, 50 }, { LIFE_DUST, 30 } },        0, 0x6c6084,  25,  25, 140, false, false }, // the laboratory
+};
+
 const game_t game_ki2 = {
     .id = "ki2",
     .title = "Killer Instinct 2",
@@ -46,6 +62,9 @@ const game_t game_ki2 = {
     .floor = 0x8801dda4, .floor_op = 0x24845000, .floor_flat = 0x8801dfc4, .floor_ret = 0x8801cfb4,
     .floor_vars = { 0x887d5000, 0x887feb38, 121 },
     .hud_rows = 32,                     // the clock glows: rows 0-31
+    // found by comparing fights on each stage, and walking
+    .stage = 0x7fea58, .camera_x = 0x7f5680,
+    .stage_life = ki2_life, .stage_life_n = sizeof ki2_life / sizeof ki2_life[0],
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited

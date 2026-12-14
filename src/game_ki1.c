@@ -2,6 +2,25 @@
 // 0, which turns the features using them off.
 #include "game.h"
 
+// Stage life (life.h), by the game's stage number: what each looks like
+// it would have in the air. Rows were picked from fight frames.
+static const stage_life_t ki1_life[] = {
+    // stage particles                                   wind  mist      haze  ground  horizon  heat   storm
+    {   1, { { LIFE_DUST, 60 } },                          3, 0xab7b54,  25,  15, 120, false, false }, // the castle's library
+    {   2, { { LIFE_RAIN, 70 } },                        -25, 0xb4c0d2,  30,  20, 130, false, false }, // the street
+    {   3, { { LIFE_SNOW, 70 } },                         12, 0xe4ecf8,  35,  30, 120, false, false }, // the temple in the snow
+    {   4, { { LIFE_DUST, 35 } },                          4, 0x8c947c,  30,  30, 140, false, false }, // the castle's bridge
+    {   5, { { LIFE_DUST, 50 } },                         20, 0xffb46c,  35,  10, 110, true,  false }, // the canyon at sunset
+    {   6, { { LIFE_DUST, 40 } },                         15, 0x849cc3,  35,  25, 150, false, false }, // the desert at night
+    {   7, { { LIFE_DUST, 30 } },                          6, 0x546693,  25,  15, 140, false, false }, // the rooftop at night
+    {   8, { { LIFE_DUST, 50 } },                         18, 0xffd884,  40,  10, 150, true,  false }, // the desert at sunset
+    {  10, { { LIFE_EMBERS, 50 }, { LIFE_DUST, 30 } },     4, 0xdb843c,  25,  15, 130, false, false }, // the golden temple
+    {  11, { { LIFE_SNOW, 100 } },                        30, 0xe4ecf8,  40,  35, 125, false, false }, // the mountain in the snow
+    {  12, { { LIFE_DUST, 40 } },                          2, 0x6c8463,  20,  45, 140, false, false }, // the ship's hold
+    {  15, { { LIFE_SPARKS, 60 }, { LIFE_DUST, 30 } },     0, 0x938b84,  30,  20, 130, false, false }, // the factory
+    {  20, { { LIFE_EMBERS, 90 }, { LIFE_ASH, 30 } },      5, 0xff7830,  30,  25, 160, true,  false }, // the ring over lava
+};
+
 const game_t game_ki1 = {
     .id = "ki1",
     .title = "Killer Instinct",
@@ -60,6 +79,9 @@ const game_t game_ki1 = {
     .shade = 0x8801c740, .shade_rev = 0x8801c820, .shade_op = 0x0014ad03,
     .tex = 0x8801b9ac, .tex_rev = 0x8801baec, .tex_op = 0x240700ef,
     .hud_rows = 32,
+    // found by comparing fights on each stage, and walking (v1.5d)
+    .stage = 0x8dc28, .camera_x = 0x861c0,
+    .stage_life = ki1_life, .stage_life_n = sizeof ki1_life / sizeof ki1_life[0],
 
     // found by changing the difficulty in the game's operator menu (both versions)
     .adj_data = 0x1a00, .adj_len = 512, .adj_difficulty = 0x1a18,

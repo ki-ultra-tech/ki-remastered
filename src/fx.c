@@ -3,6 +3,7 @@
 #include "config.h"
 #include "game.h"
 #include "hd.h"
+#include "life.h"
 #include "mem.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +12,7 @@
 #define MAX_DRAWS 256
 #define OTHER 255                   // owner: something that isn't a sprite drew there last
 
-bool fx_wanted(void) { return cfg.glow || cfg.soft_shadows; }
+bool fx_wanted(void) { return cfg.glow || cfg.soft_shadows || life_wanted(); }
 
 bool fx_init(void)
 {

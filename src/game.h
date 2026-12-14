@@ -8,6 +8,18 @@
 // How a game's stage videos are made (sprites.c)
 enum { BGVIDEO_NONE, BGVIDEO_BLOCKS, BGVIDEO_RUNS };
 
+// Stage life (life.h): what one of the game's stages gets with it on.
+enum { LIFE_NONE, LIFE_SNOW, LIFE_RAIN, LIFE_EMBERS, LIFE_DUST, LIFE_ASH, LIFE_SPARKS, LIFE_PETALS, LIFE_FIREFLIES };
+typedef struct {
+    int stage;                  // the game's number for it (profile stage)
+    struct { int kind, amount; } p[2];  // up to two kinds of particles, amount 1-100
+    int wind;                   // the air's drift across, picture pixels a second (-: leftwards)
+    uint32_t mist;              // the colour of its haze and mist, 0xRRGGBB
+    int haze, ground_mist;      // how thick, 0-100: haze round the far ground, mist on the floor
+    int horizon;                // the picture row where the far ground meets the sky
+    bool heat, storm;           // heat shimmer over the ground; lightning in the sky
+} stage_life_t;
+
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
     const char *rom;            // boot ROM file name
@@ -135,6 +147,13 @@ typedef struct {
     // The scoreboard's rows at the top of the picture: the effects (fx.h)
     // take no glow from what is drawn only there.
     int hud_rows;
+    // Stage life (life.h): the stage being fought on (a word holding the
+    // game's number for it) and the camera's position across (a word, 24.8
+    // picture pixels), and what each stage gets; stages not listed get
+    // nothing.
+    uint32_t stage, camera_x;
+    const stage_life_t *stage_life;
+    int stage_life_n;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

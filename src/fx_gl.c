@@ -5,6 +5,7 @@
 #include "config.h"
 #include "gl_funcs.h"
 #include "hd.h"
+#include "life.h"
 #include "mem.h"
 #include "png.h"
 #include <math.h>
@@ -206,13 +207,12 @@ bool fx_gl_prepare(uint32_t *picture)
     fx_prepare(picture, &fr);
     do_glow = cfg.glow && fr.any_glow;
     do_dark = cfg.soft_shadows && fr.any_dark;
-    if (!do_glow && !do_dark) return cfg.soft_shadows;     // shadows may have been taken out
     p_glActiveTexture(GL_TEXTURE0);
+    if (do_dark || life_wanted()) upload(tex_stage, GL_LUMINANCE, fr.stage);   // stage life draws through it too
+    // shadows may have been taken out; stage life draws over it
+    if (!do_glow && !do_dark) return cfg.soft_shadows || life_wanted();
     if (do_glow) upload(tex_glow, GL_RGB, fr.glow);
-    if (do_dark) {
-        upload(tex_stage, GL_LUMINANCE, fr.stage);
-        upload(tex_dark, GL_LUMINANCE, fr.dark);
-    }
+    if (do_dark) upload(tex_dark, GL_LUMINANCE, fr.dark);
     p_glDisable(GL_BLEND);
     p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     p_glEnableVertexAttribArray(0);
@@ -238,6 +238,9 @@ static void draw_quad(void)
     p_glDisableVertexAttribArray(1);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
+
+const fx_frame_t *fx_gl_frame(void) { return &fr; }
+unsigned fx_gl_stage(void) { return tex_stage; }
 
 void fx_gl_ground(void)
 {
@@ -314,10 +317,13 @@ bool fx_gl_shot(const char *path, int w, int h)
         p_glUseProgram(prog_copy);
         p_glDisable(GL_BLEND);
         draw_quad();
+        bool life = fx && life_gl_prepare();
         if (hd) hd_gl_draw_layers();
         if (fx) fx_gl_ground();
+        if (life) life_gl_back();
         if (hd) hd_gl_draw_sprites();
         if (fx) fx_gl_over();
+        if (life) life_gl_front();
         uint32_t *px = malloc((size_t)w * h * 4), *flip = malloc((size_t)w * h * 4);
         p_glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
         for (int y = 0; y < h; y++) memcpy(&flip[(size_t)y * w], &px[(size_t)(h - 1 - y) * w], (size_t)w * 4);

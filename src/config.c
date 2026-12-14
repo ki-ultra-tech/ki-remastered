@@ -100,6 +100,8 @@ static void build_table(void)
     add("video", "glow", T_ENUM, &cfg.glow, "off",
         "off (as the arcade), subtle, strong: a soft glow round fireballs, flames, ice and hit flashes", effect_names);
     add("video", "soft_shadows", T_BOOL, &cfg.soft_shadows, "no", "the fighters' shadows with soft edges", 0);
+    add("video", "stage_life", T_ENUM, &cfg.stage_life, "off",
+        "off (as the arcade), subtle, strong: weather and air over the stages (snow, rain, embers, mist), in depth layers that move with the camera", effect_names);
     add("video", "pacing", T_ENUM, &cfg.pacing, "auto",
         "audio: original 58.96 Hz timed by the sound card; vsync: tear-free, one frame per refresh on"
         " ~60 Hz displays (smooth, game runs 1.7% fast), timed by the clock on others; auto: vsync on ~60 Hz displays, else audio",
