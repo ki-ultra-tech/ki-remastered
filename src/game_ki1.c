@@ -50,6 +50,11 @@ const game_t game_ki1 = {
     .addpic = 0x88023b84, .addpic_op = 0x00481021, .addpic_fb = 0x88040dc8,
     .piccopy = 0x88029410, .piccopy_op = 0x114b001a, .piccopy_src = 0x883d0000,
     .piccopy_vars = { 0x8808f56e, 0x8808f570, 0x8808f5d0 },
+    .glyph = 0x880227b8, .glyph_op = 0xafa30008,
+    .piccheck = 0x88029f84, .piccheck_op = 0x8f7bf5d4, .piccheck_src = 0x884a0000,
+    .darken = 0x880294d0, .darken_op = 0x000131c0, .shrink = 0x8802a218, .shrink_op = 0x00050c38,
+    .glyph_vars = { 0x8808f2da, 0x8808f2d4, 0x8808f27c, 0x8803c139, 0x885a00b4, 0x885a00c4,
+                    0x8808f2c4, 0x8808f2cc, 0x8803bfac, 0x8808f280, 0x88040dc8 },
     .shade = 0x8801c740, .shade_rev = 0x8801c820, .shade_op = 0x0014ad03,
 
     // found by changing the difficulty in the game's operator menu (both versions)

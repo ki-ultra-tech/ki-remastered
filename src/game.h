@@ -102,6 +102,20 @@ typedef struct {
     // intros' clouds; sprites.c): its address, the instruction 16 bytes in,
     // the picture, and its variables (sprites.c says which).
     uint32_t piccopy, piccopy_op, piccopy_src, piccopy_vars[3];
+    // The routine that draws a letter of text into the framebuffer, blending
+    // its edges (the attract mode's bios; sprites.c): its address, the
+    // instruction 16 bytes in, and its variables (sprites.c says which).
+    uint32_t glyph, glyph_op, glyph_vars[11];
+    // Routines that darken a rectangle of the framebuffer through a table
+    // (a0 .. a1 - 1 across, a2 .. a3 - 1 down: the bios' panel), and that
+    // copy a picture smaller (a0 = where in piccopy_src, a1 x a2 of it, by
+    // 65536 / t3, to t2): their addresses and the instructions 16 bytes in.
+    uint32_t darken, darken_op, shrink, shrink_op;
+    // A routine called once a frame, after the framebuffer may have been
+    // copied whole from a saved picture in code that can't be hooked (the
+    // bios' clouds): its address and the instruction 16 bytes in, and the
+    // picture.
+    uint32_t piccheck, piccheck_op, piccheck_src;
     // The routines that draw the floor a polygon at a time (sprites.c):
     // filled with a texture tiled over the ground in perspective (floor;
     // floor_op is the instruction 16 bytes in) or with a colour

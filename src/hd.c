@@ -28,6 +28,7 @@ typedef struct {
     int rx, ry, rw, rh;             // the snapshot rectangle
     uint32_t under, after;          // where its pixels are in the pool; after: NONE until taken
     bool darkens;                   // a shadow: darkens what is under it
+    bool text;                      // a letter (palette: hd_item_t's)
 } draw_t;
 
 #define NONE 0xffffffffu
@@ -331,6 +332,13 @@ static list_t *begin(int b)
 // else changed in its rectangle before the next draw was some other code's.
 static bool covers(const draw_t *d, const index_t *ix, int px, int py)
 {
+    if (d->text) {                                  // a letter: its pixels, and its shadow's
+        int x = px - (int)d->x0, y = py - (int)d->y0;
+        for (int s = 0; s < 2; s++, x -= 3, y -= 2)
+            if (x >= 0 && y >= 0 && x < ix->w && y < ix->h && ix->px[y * ix->w + x] != 255 &&
+                ix->px[y * ix->w + x] > d->palette[1]) return true;
+        return false;
+    }
     float u = (px + 0.5f - d->x0) * ix->w / (d->x1 - d->x0), v = (py + 0.5f - d->y0) * ix->h / (d->y1 - d->y0);
     if (u < 0 || v < 0 || u >= ix->w || v >= ix->h) return false;
     int x = (int)u, y = (int)v;
@@ -385,6 +393,72 @@ static void on_draw(const sprite_draw_t *s)
     l->used += sz;
     snap(l, s->buffer, d, d->under);
     if (d->plain) make_index(s);
+    l->n++;
+}
+
+/* A letter: its levels (0: none, as 255) are its index. Its art is made like
+   a backdrop's, from a grey picture of them with GLYPH_PAD blank pixels
+   round it (upscalers smear what touches the edges), the first time it's
+   seen. */
+static void want_art(const bg_picture_t *pic);
+
+static void on_glyph(const glyph_draw_t *g)
+{
+    list_t *l = begin(g->buffer);
+    take_after(l, g->buffer);
+    if (l->n == MAX_DRAWS || l->full) { l->full = true; return; }
+    draw_t *d = &l->d[l->n];
+    memset(d, 0, sizeof *d);
+    d->hash = g->hash;
+    d->text = true;
+    d->palette[0] = g->colour; d->palette[1] = (uint16_t)(g->fade < 0 ? 0 : g->fade); d->palette[2] = g->black;
+    d->x0 = (float)g->x; d->y0 = (float)g->y; d->x1 = (float)(g->x + g->w); d->y1 = (float)(g->y + g->h);
+    d->clip_x0 = 0; d->clip_x1 = 320; d->clip_y0 = g->y + g->row0; d->clip_y1 = g->y + g->row1 + 2;
+    int x0 = clampi(g->x, 0, 320), x1 = clampi(g->x + g->w + 3, 0, 320);
+    int y0 = clampi(d->clip_y0, 0, 240), y1 = clampi(d->clip_y1, 0, 240);
+    if (x1 <= x0 || y1 <= y0) return;
+    d->rx = x0; d->ry = y0; d->rw = x1 - x0; d->rh = y1 - y0;
+    uint32_t sz = (uint32_t)(d->rw * d->rh);
+    if (l->used + sz > POOL) { l->full = true; return; }
+    d->under = l->used;
+    d->after = NONE;
+    l->used += sz;
+    snap(l, g->buffer, d, d->under);
+    l->n++;
+    if (index_of(g->hash)) return;
+    uint32_t i = (uint32_t)(g->hash >> 51);
+    for (int tries = 0; indices[i].hash; i = (i + 1) & (INDEX_SLOTS - 1))
+        if (++tries == INDEX_SLOTS / 2) return;     // full
+    uint8_t *px = malloc((size_t)g->w * g->h);
+    static uint16_t grey[(64 + 2 * GLYPH_PAD) * (64 + 2 * GLYPH_PAD)];
+    int pw = g->w + 2 * GLYPH_PAD, ph = g->h + 2 * GLYPH_PAD;
+    memset(grey, 0, sizeof grey);
+    for (int p = 0; p < g->w * g->h; p++) {
+        px[p] = g->level[p] ? g->level[p] : 255;
+        int v = (g->level[p] * 31 + 4) / 8;
+        grey[(p / g->w + GLYPH_PAD) * pw + p % g->w + GLYPH_PAD] = (uint16_t)(v | v << 5 | v << 10);
+    }
+    indices[i] = (index_t){ g->hash, g->w, g->h, px };
+    bg_picture_t pic = { g->hash, grey, pw, ph, false };
+    want_art(&pic);
+}
+
+// A rectangle darkened: a shadow over whatever is there.
+static void on_darken(int buffer, int x0, int y0, int x1, int y1)
+{
+    list_t *l = begin(buffer);
+    take_after(l, buffer);
+    if (l->n == MAX_DRAWS || l->full) { l->full = true; return; }
+    draw_t *d = &l->d[l->n];
+    memset(d, 0, sizeof *d);
+    d->darkens = true;
+    d->rx = x0; d->ry = y0; d->rw = x1 - x0; d->rh = y1 - y0;
+    uint32_t sz = (uint32_t)(d->rw * d->rh);
+    if (l->used + sz > POOL) { l->full = true; return; }
+    d->under = l->used;
+    d->after = NONE;
+    l->used += sz;
+    snap(l, buffer, d, d->under);
     l->n++;
 }
 
@@ -631,6 +705,8 @@ bool hd_init(const char *pack_dir)
     if (on) backdrops_watch(on_backdrop);
     if (on) bgframes_watch(on_bgframe);
     if (on) floors_watch(on_floor_piece);
+    if (on) glyphs_watch(on_glyph);
+    if (on) darkens_watch(on_darken);
     if (on) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }
@@ -674,8 +750,9 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
     const index_t *ixs[MAX_DRAWS];
     for (int i = 0; i < n; i++) {
         const draw_t *d = &shown.d[i];
-        const index_t *ix = d->plain && d->after != NONE ? index_of(d->hash) : NULL;
-        hd[i] = ix && ready(d->hash, ix->px, ix->w, ix->h);
+        const index_t *ix = (d->plain || d->text) && d->after != NONE ? index_of(d->hash) : NULL;
+        hd[i] = ix && (d->text ? ready(d->hash, NULL, ix->w + 2 * GLYPH_PAD, ix->h + 2 * GLYPH_PAD)
+                             : ready(d->hash, ix->px, ix->w, ix->h));
         ixs[i] = ix;
         if (d->after == NONE) continue;
         const uint16_t *u = &shown.pool[d->under], *a = &shown.pool[d->after];
@@ -741,9 +818,11 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         hd_item_t *it = &items[m++];
         it->hash = d->hash;
         it->x0 = d->x0; it->y0 = d->y0; it->x1 = d->x1; it->y1 = d->y1;
+        if (d->text) { it->x0 -= GLYPH_PAD; it->y0 -= GLYPH_PAD; it->x1 += GLYPH_PAD; it->y1 += GLYPH_PAD; }
         it->mirrored = d->mirrored;
         it->translucent = d->translucent;
         it->glow = d->glow;
+        it->text = d->text;
         it->clip_x0 = d->clip_x0; it->clip_y0 = d->clip_y0; it->clip_x1 = d->clip_x1; it->clip_y1 = d->clip_y1;
         it->order = i + 1;
         memcpy(it->palette, d->palette, sizeof it->palette);

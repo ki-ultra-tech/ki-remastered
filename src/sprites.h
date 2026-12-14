@@ -134,6 +134,29 @@ typedef struct {
 typedef void (*floor_watch_fn)(const floor_draw_t *d);
 bool floors_watch(floor_watch_fn fn);
 
+// A letter of text the game draws into the framebuffer itself (profile
+// glyph), not with the blitter: levels of its colour over what is there,
+// 8 = solid, the rest blended (level / 8 of the way to it), less fade; and
+// what it drew over darkened 3 pixels right and 2 down, a shadow.
+typedef struct {
+    int buffer;
+    uint64_t hash;              // of its size and levels
+    int x, y, w, h;             // where, in picture pixels
+    int row0, row1;             // the rows of it drawn (clipped)
+    const uint8_t *level;       // w x h, 0 .. 8, valid during the callback
+    int fade;                   // taken off each level
+    uint16_t colour;            // BGR555
+    bool black;                 // the shadow is black where it is solid, else half
+} glyph_draw_t;
+
+typedef void (*glyph_watch_fn)(const glyph_draw_t *d);
+bool glyphs_watch(glyph_watch_fn fn);
+
+// A rectangle of the framebuffer darkened (profile darken), x0 .. x1 - 1,
+// y0 .. y1 - 1, before it is.
+typedef void (*darken_watch_fn)(int buffer, int x0, int y0, int x1, int y1);
+bool darkens_watch(darken_watch_fn fn);
+
 // Call fn at every call of the blitter, before it draws. False if the
 // profile doesn't know the blitter. Watchers only read.
 bool sprites_watch(sprite_watch_fn fn);

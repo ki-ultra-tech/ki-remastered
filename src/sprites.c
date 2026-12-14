@@ -708,6 +708,170 @@ static void on_piccopy(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
 
+/* A letter of text (profile glyph), drawn at the routine's entry with a2 =
+   the character, a0 = the row, v1 = the column. glyph_vars: the byte that
+   makes the shadow black, the byte that turns off the characters' own
+   offsets, the fade (int32, levels x 4), the characters' row offsets
+   (int8), the fonts by size and the second font (pointers), the size
+   (int32, 0 .. 3), the top and bottom rows drawn (int32), the colour, the
+   framebuffer. A font: an int32 offset from it to each character's at 12 +
+   4 x character, big-endian; a character: int16 width and rows, then each
+   row: a level for one pixel (0: none), or -n and a level for n (-1: the
+   row's end). */
+static glyph_watch_fn gl_watchers[MAX_WATCH];
+static int ngl;
+
+static void on_glyph(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb, font;
+    const uint32_t *v = game.glyph_vars;
+    if (!hook_peek(game.glyph + 16, &op, 4) || op != game.glyph_op) return;
+    int ch = (int)c->r[6], y = (int)c->r[4], x = (int)c->r[3];
+    if (ch == 41) { ch = 36; y -= 11; }
+    if (ch == 50) return;                           // a box, not a letter
+    uint8_t black, own;
+    int32_t fade, size, top, bottom, colour;
+    int8_t dy = 0;
+    if (!hook_peek(v[0], &black, 1) || !hook_peek(v[1], &own, 1) || !hook_peek(v[2], &fade, 4) ||
+        !hook_peek(v[6], &size, 4) || !hook_peek(v[7], &top, 4) || !hook_peek(v[8], &bottom, 4) ||
+        !hook_peek(v[9], &colour, 4) || !hook_peek(v[10], &fb, 4)) return;
+    if (!own && (ch < 0 || ch > 255 || !hook_peek(v[3] + (uint32_t)ch, &dy, 1))) return;
+    y += dy;
+    uint32_t cell = v[4];
+    if (!own || (ch != 36 && ch != 37)) cell += 4u * (uint32_t)(size < 0 ? 0 : size > 3 ? 3 : size);
+    if (ch >= 42) { cell = v[5]; ch -= 42; }
+    uint8_t be[4];
+    int16_t wh[2];
+    if (ch < 0 || !hook_peek(cell, &font, 4) || !hook_peek(font + 12 + 4u * (uint32_t)ch, be, 4)) return;
+    uint32_t g = font + ((uint32_t)be[0] << 24 | (uint32_t)be[1] << 16 | (uint32_t)be[2] << 8 | be[3]);
+    if (!hook_peek(g, wh, 4)) return;
+    int w = wh[0], h = wh[1];
+    if (w <= 0 || h <= 0 || w > 64 || h > 64) return;
+    fb &= 0x1fffffff;
+    if (fb != 0x30000 && fb != 0x58000) return;
+    static uint8_t data[64 * 64 * 2 + 64], hashed[4 + 64 * 64];
+    uint8_t *lv = hashed + 4;
+    memset(lv, 0, (size_t)w * h);
+    size_t n = 0, have = 0;
+    for (int r = 0; r < h; r++)                     // decode it whole, whatever is clipped
+        for (int px = 0;;) {
+            if (n + 2 > have) {                     // read on, a little at a time
+                size_t more = sizeof data - have < 64 ? sizeof data - have : 64;
+                if (!more || !hook_peek(g + 4 + (uint32_t)have, data + have, more)) return;
+                have += more;
+            }
+            int8_t b = (int8_t)data[n++];
+            int count = 1, level = b;
+            if (b == -1) break;
+            if (b < 0) { count = -b; level = (int8_t)data[n++]; }
+            for (int k = 0; k < count; k++, px++)
+                if (px < w && level > 0) lv[r * w + px] = (uint8_t)(level > 8 ? 8 : level);
+        }
+    hashed[0] = (uint8_t)w; hashed[1] = (uint8_t)(w >> 8); hashed[2] = (uint8_t)h; hashed[3] = (uint8_t)(h >> 8);
+    glyph_draw_t d = { fb == 0x58000, sprite_hash(hashed, 4 + (size_t)w * h), x, y, w, h,
+                       top > y ? top - y : 0, bottom - y < h ? bottom - y : h, lv, fade >> 2, (uint16_t)colour, black != 0 };
+    if (d.row1 <= d.row0) return;
+    for (int k = 0; k < ngl; k++) gl_watchers[k](&d);
+}
+
+bool glyphs_watch(glyph_watch_fn fn)
+{
+    if (!game.glyph || ngl == MAX_WATCH) return false;
+    gl_watchers[ngl++] = fn;
+    return ngl > 1 || hook_add(game.glyph, on_glyph, NULL);
+}
+
+static darken_watch_fn dk_watchers[MAX_WATCH];
+static int ndk;
+
+static void on_darken(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb = (uint32_t)c->r[9] & 0x1fffffff;
+    if (!hook_peek(game.darken + 16, &op, 4) || op != game.darken_op || (fb != 0x30000 && fb != 0x58000)) return;
+    int x0 = (int)c->r[4], x1 = (int)c->r[5], y0 = (int)c->r[6], y1 = (int)c->r[7];
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > 320) x1 = 320;
+    if (y1 > 240) y1 = 240;
+    if (x1 <= x0 || y1 <= y0) return;
+    for (int k = 0; k < ndk; k++) dk_watchers[k](fb == 0x58000, x0, y0, x1, y1);
+}
+
+bool darkens_watch(darken_watch_fn fn)
+{
+    if (!game.darken || ndk == MAX_WATCH) return false;
+    dk_watchers[ndk++] = fn;
+    return ndk > 1 || hook_add(game.darken, on_darken, NULL);
+}
+
+/* A picture copied smaller (profile shrink): a1 x a2 pixels of the
+   piccopy_src picture from a0 on, each nearest one of every 65536 / t3
+   (16.16) across and down, to t2 on: as many pixels across as a1 x t3 /
+   65536 and as many rows as a2 x t3 / 65536, rounded down. Passed on as a
+   frame of a video made of that picture. */
+static void on_shrink(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, src = (uint32_t)c->r[4], to = (uint32_t)c->r[10] & 0x1fffffff;
+    int64_t t3 = (int32_t)c->r[11];
+    int sw = (int)c->r[5], sh = (int)c->r[6];
+    if (!hook_peek(game.shrink + 16, &op, 4) || op != game.shrink_op || t3 <= 0) return;
+    int64_t step = ((int64_t)1 << 32) / t3;
+    uint32_t off = src - game.piccopy_src;
+    if (step <= 0 || off >= 320 * 240 * 2 || (off & 1)) return;
+    int sx0 = (int)(off / 2 % 320), sy0 = (int)(off / 640);
+    int w = (int)(((int64_t)sw << 16) / step), h = (int)(((int64_t)sh << 16) / step);
+    uint32_t fb = to >= 0x58000 ? 0x58000 : 0x30000, at = to - fb;
+    if (w <= 0 || h <= 0 || (at & 1) || at >= 320 * 240 * 2) return;
+    int dx0 = (int)(at / 2 % 320), dy0 = (int)(at / 640);
+    if (dx0 + w > 320 || dy0 + h > 240 || sx0 + sw > 320 || sy0 + sh > 240) return;
+    static uint16_t px[320 * 240], pic[320 * 240];
+    static uint8_t pic_of[320 * 240];
+    static int16_t map[320 * 240 * 2];
+    if (!hook_peek(0x80000000u | fb, px, sizeof px) || !hook_peek(game.piccopy_src, pic, sizeof pic)) return;
+    memset(pic_of, 0, sizeof pic_of);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int u = sx0 + (int)((x * step) >> 16), v = sy0 + (int)((y * step) >> 16), p = (dy0 + y) * 320 + dx0 + x;
+            px[p] = pic[v * 320 + u];
+            pic_of[p] = 1;
+            map[2 * p] = (int16_t)(2 * u);
+            map[2 * p + 1] = (int16_t)v;
+        }
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, map, false, false, 0, 0 };
+    d.pic[0] = (bg_picture_t){ sprite_hash(pic, sizeof pic), pic, 320, 240, false };
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
+/* The framebuffer, if it holds the picture at piccheck_src (all but a few
+   pixels; not a blank one): passed on as a movie's frame. */
+static void on_piccheck(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)c; (void)user;
+    uint32_t op, fb;
+    if (!hook_peek(game.piccheck + 16, &op, 4) || op != game.piccheck_op || !hook_peek(game.addpic_fb, &fb, 4)) return;
+    fb &= 0x1fffffff;
+    if (fb != 0x30000 && fb != 0x58000) return;
+    static uint16_t px[320 * 240], cur[320 * 240];
+    static uint8_t pic_of[320 * 240];
+    static int16_t src[320 * 240 * 2];
+    if (!hook_peek(game.piccheck_src, px, sizeof px) || !hook_peek(0x80000000u | fb, cur, sizeof cur)) return;
+    int same = 0, lit = 0;
+    for (int p = 0; p < 320 * 240; p++) { same += px[p] == cur[p]; lit += (px[p] & 0x7fff) != 0; }
+    if (same < 320 * 240 * 99 / 100 || lit < 320 * 240 / 2) return;
+    uint64_t h = sprite_hash(px, sizeof px);
+    for (int p = 0; p < 320 * 240; p++) {
+        pic_of[p] = 1;
+        src[2 * p] = (int16_t)(2 * (p % 320));
+        src[2 * p + 1] = (int16_t)(p / 320);
+    }
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    d.pic[0] = (bg_picture_t){ h, px, 320, 240, false };
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
 bool bgframes_watch(bgframe_watch_fn fn)
 {
     if ((!game.bgvideo && !game.movie[0]) || nvf == MAX_WATCH) return false;
@@ -719,6 +883,8 @@ bool bgframes_watch(bgframe_watch_fn fn)
                                    hook_add(game.movie[1], on_movie, NULL) && hook_add(game.movie_done, on_movie, NULL);
         if (game.addpic) vf_hooked = vf_hooked && hook_add(game.addpic, on_addpic, NULL);
         if (game.piccopy) vf_hooked = vf_hooked && hook_add(game.piccopy, on_piccopy, NULL);
+        if (game.shrink) vf_hooked = vf_hooked && hook_add(game.shrink, on_shrink, NULL);
+        if (game.piccheck) vf_hooked = vf_hooked && hook_add(game.piccheck, on_piccheck, NULL);
     }
     return vf_hooked;
 }

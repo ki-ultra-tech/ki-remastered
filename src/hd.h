@@ -12,11 +12,14 @@
 // the game drew over it afterwards still covers it. The game's palette at
 // the time of the draw recolours the HD art (fades, flashes, costumes).
 //
-// Plain draws only for now: shadows, glows and see-through sprites stay as
-// the game drew them.
+// Letters of text the game draws itself (sprites.h, glyph_draw_t) are
+// handled the same way: their art is grey, how much of their colour each
+// pixel has.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+
+#define GLYPH_PAD 2
 
 // One HD sprite to draw over the picture.
 typedef struct {
@@ -24,6 +27,9 @@ typedef struct {
     float x0, y0, x1, y1;       // where, in picture pixels (320x240)
     bool mirrored, translucent;     // translucent: half over what is under it
     bool glow;                  // added to what is under it; palette[0..31]: its colours
+    bool text;                  // a letter (art: its levels, grey, with GLYPH_PAD
+                                // pixels round it): palette[0] its colour,
+                                // [1] its fade (levels), [2] 1 if its shadow is black
     int clip_x0, clip_y0, clip_x1, clip_y1;
     int order;                  // 1, 2, ...: hidden where the cover map is higher
     uint16_t palette[128];      // the game's palette for it (BGR555)

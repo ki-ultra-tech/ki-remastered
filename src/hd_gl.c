@@ -37,7 +37,7 @@ static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
 
-static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_add, prog_copy;
+static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_add, prog_copy, prog_text;
 static GLuint tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows, tex_ramp, tex_dark;
 static bool aniso;
 static uint8_t cover[320 * 240], bd_mask[320 * 240], bd_dark[320 * 240];
@@ -286,6 +286,27 @@ static const char *fs_add =
     "    gl_FragColor = vec4(texture2D(art, (pic - rect.xy) / rect.zw).rgb, 1.0);\n"
     "}\n";
 
+// A letter of text: its art is grey, how much of its colour each pixel has
+// (level / 8), less its fade; as the game does, its colour over what is
+// there, or (shadow) a darkening 3 pixels right and 2 down: by half where
+// it is solid (black: all of it), half as much at its edges.
+static const char *fs_text =
+    "#version 120\n"
+    "uniform sampler2D art, cover;\n"
+    "uniform float order, fade, shadow, black;\n"
+    "uniform vec3 colour;\n"
+    "uniform vec4 clip;\n"
+    "varying vec2 tc, pic;\n"
+    "void main() {\n"
+    "    if (pic.x < clip.x || pic.x >= clip.z || pic.y < clip.y || pic.y >= clip.w) discard;\n"
+    "    if (texture2D(cover, pic / vec2(320.0, 240.0)).r * 255.0 > order + 0.5) discard;\n"
+    "    float a = clamp((texture2D(art, tc).r - fade / 8.0 - 0.06) / 0.88, 0.0, 1.0);\n"
+    "    if (shadow > 0.5) {\n"
+    "        float s = smoothstep(0.02, 0.2, a) * (0.5 + 0.5 * smoothstep(0.75, 0.95, a));\n"
+    "        gl_FragColor = vec4(0.0, 0.0, 0.0, s * mix(0.5, 1.0, black));\n"
+    "    } else gl_FragColor = vec4(colour, a);\n"
+    "}\n";
+
 // A piece of the floor, in two passes: first in the pixels it drew, where
 // the mask still holds its layer; then with its own straight edges (the
 // rows texture holds where they cross the middle of each row: between rows,
@@ -401,7 +422,10 @@ bool hd_gl_init(void)
     if (!hd_enabled()) return false;
     if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_floor = program(vs_hd, fs_floor)) ||
         !(prog_flat = program(vs_hd, fs_flat)) || !(prog_shade = program(vs_hd, fs_shade)) || !(prog_add = program(vs_hd, fs_add)) ||
-        !(prog_copy = program(vs_copy, fs_copy))) return false;
+        !(prog_copy = program(vs_copy, fs_copy)) || !(prog_text = program(vs_hd, fs_text))) return false;
+    p_glUseProgram(prog_text);
+    p_glUniform1i(p_glGetUniformLocation(prog_text, "art"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_text, "cover"), 2);
     p_glUseProgram(prog_shade);
     p_glUniform1i(p_glGetUniformLocation(prog_shade, "ramp"), 0);
     p_glUniform1i(p_glGetUniformLocation(prog_shade, "rows"), 1);
@@ -565,6 +589,7 @@ bool hd_gl_prepare(uint32_t *picture)
     static uint8_t pal[256][128][4];
     for (int k = 0; k < nitems; k++) {
         const art_t *a = slot(items[k].hash);
+        if (items[k].text) continue;                // no palette
         for (int c = 0; c < 128 && items[k].glow; c++) {
             uint16_t v = items[k].palette[c];
             for (int ch = 0; ch < 3; ch++) pal[k][c][ch] = (uint8_t)(((v >> 5 * ch & 31) * 255 + 15) / 31);
@@ -658,6 +683,29 @@ static void draw_backdrops(void)
     p_glActiveTexture(GL_TEXTURE0);
 }
 
+static void draw_text(const hd_item_t *it, const art_t *a)
+{
+    p_glUseProgram(prog_text);
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, a->art);
+    p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    uint16_t c = it->palette[0];
+    p_glUniform3f(p_glGetUniformLocation(prog_text, "colour"), (c & 31) / 31.0f, (c >> 5 & 31) / 31.0f, (c >> 10 & 31) / 31.0f);
+    p_glUniform1f(p_glGetUniformLocation(prog_text, "order"), (GLfloat)it->order);
+    p_glUniform1f(p_glGetUniformLocation(prog_text, "fade"), (GLfloat)it->palette[1]);
+    p_glUniform1f(p_glGetUniformLocation(prog_text, "black"), it->palette[2] ? 1.0f : 0.0f);
+    p_glUniform4f(p_glGetUniformLocation(prog_text, "clip"), (GLfloat)it->clip_x0, (GLfloat)it->clip_y0, (GLfloat)it->clip_x1, (GLfloat)it->clip_y1);
+    static const GLfloat tc[8] = { 0, 1, 1, 1, 0, 0, 1, 0 };
+    p_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, tc);
+    for (int s = 1; s >= 0; s--) {                  // its shadow, then it
+        GLfloat dx = s ? 3.0f : 0.0f, dy = s ? 2.0f : 0.0f;
+        const GLfloat pos[8] = { it->x0 + dx, it->y1 + dy, it->x1 + dx, it->y1 + dy, it->x0 + dx, it->y0 + dy, it->x1 + dx, it->y0 + dy };
+        p_glUniform1f(p_glGetUniformLocation(prog_text, "shadow"), (GLfloat)s);
+        p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
+        p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+}
+
 void hd_gl_draw(void)
 {
     if (!ready_gl) return;
@@ -678,6 +726,11 @@ void hd_gl_draw(void)
     for (int k = 0; k < nitems; k++) {
         const hd_item_t *it = &items[k];
         const art_t *a = slot(it->hash);
+        if (it->text) {
+            draw_text(it, a);
+            p_glUseProgram(prog);
+            continue;
+        }
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, a->art);
         p_glActiveTexture(GL_TEXTURE1);
