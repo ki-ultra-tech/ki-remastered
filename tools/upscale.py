@@ -4,6 +4,7 @@
     tools/upscale.py SPRITES PACK [--capture DIR]... [--scale N]
                      [--upscaler PATH] [--model NAME] [--backdrop-model NAME]
                      [--text-model NAME] [--text-height N]
+                     [--blend-model NAME] [--blend W]
                      [--only-captured] [--limit N] [--backgrounds-only]
 
 SPRITES is what `ultracombo --game ki1|ki2 --extract-sprites SPRITES` wrote:
@@ -42,7 +43,10 @@ and names, which models made for drawn art tend to garble. Compared on
 fights in both games: 4x-UltraSharp V2 keeps the most of the fighters'
 detail but takes about 0.5 s a sprite (hours a game); realesrgan-x4plus-anime
 is minutes and clean but smoother; 4x-UltraSharp suits the backgrounds and
-the scoreboard. Factors above 4 run the AI at 4x and resize the rest.
+the scoreboard. --blend-model runs a second model over what --model does
+and mixes them, --blend of --model's (0.5): V2 half and half with
+4x-PixelPerfectV4 keeps its detail with fewer blotches. Factors above 4 run
+the AI at 4x and resize the rest.
 
 Needs numpy and Pillow (pip install numpy pillow). The pack is the game's
 art, remade: keep it on this machine, never commit or share it.
@@ -291,7 +295,6 @@ def ai_upscale(upscaler, model, inputs, tmp):
     if is_model_file(model):
         return torch_upscale(model, inputs)
     src, dst = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
-    src, dst = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
     os.makedirs(src, exist_ok=True)
     os.makedirs(dst, exist_ok=True)
     for name, arr in inputs.items():
@@ -360,6 +363,8 @@ def main():
     ap.add_argument('--backdrop-model', default='realesrgan-x4plus', help='for the backdrops (photographic)')
     ap.add_argument('--text-model', help='for sprites at most --text-height pixels tall (the scoreboard)')
     ap.add_argument('--text-height', type=int, default=24)
+    ap.add_argument('--blend-model', help='run this one too on what --model does, and mix the two')
+    ap.add_argument('--blend', type=float, default=0.5, help="--model's share of the mix")
     ap.add_argument('--only-captured', action='store_true', help='only sprites in the banks of sprites seen drawn')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--batch', type=int, default=200)
@@ -398,7 +403,8 @@ def main():
     def model_of(h):
         small = a.text_model and choice[h] != GLOW and sizes[h][1] <= a.text_height * a.scale
         return a.text_model if small else a.model
-    print('%d sprites to upscale %dx with %s' % (len(todo), a.scale, a.model if ai else 'Lanczos (no AI)'))
+    print('%d sprites to upscale %dx with %s' % (len(todo), a.scale, a.model if ai else 'Lanczos (no AI)')
+          + (' mixed %d%% with %s' % (round(a.blend * 100), a.blend_model) if ai and a.blend_model else ''))
 
     pal_cache = {}
     def palette(ph):
@@ -424,7 +430,12 @@ def main():
                 jobs = {h: rgb_in[h] for h in hs}
                 jobs.update({h + '_a': np.dstack([alpha_in[h]] * 3) for h in hs})
                 with tempfile.TemporaryDirectory() as tmp:
-                    done_ai.update(ai_upscale(a.upscaler, model, jobs, tmp))
+                    res = ai_upscale(a.upscaler, model, jobs, tmp)
+                if model == a.model and a.blend_model:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        other = ai_upscale(a.upscaler, a.blend_model, jobs, tmp)
+                    res = {k: (v * a.blend + other[k] * (1 - a.blend) + 0.5).astype(np.uint8) for k, v in res.items()}
+                done_ai.update(res)
             up = {h: done_ai[h] if a.scale == 4 else resize(done_ai[h], sizes[h]) for h in batch}
             cover = {h: done_ai[h + '_a'][..., 1] if a.scale == 4 else resize(done_ai[h + '_a'][..., 1], sizes[h]) for h in batch}
         else:

@@ -330,6 +330,9 @@ muscles) with clean edges, so they can be mixed:
 UltraSharp V2 is slow, though: about half a second a sprite on a recent
 Mac, a few hours a game. Real-ESRGAN's anime model (the default with
 `--upscaler`) takes minutes and draws the fighters clean but smoother.
+`--blend-model` runs a second model on the same sprites and mixes the two
+(`--blend 0.5`: half each); 4x-PixelPerfectV4 mixed half and half with
+UltraSharp V2 keeps V2's detail and evens out its blotches.
 
 To remake part of a pack with another model, delete those PNGs and run it
 again.
