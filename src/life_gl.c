@@ -306,7 +306,7 @@ static void mist(bool front)
     p_glUniform3f(p_glGetUniformLocation(prog_mist, "colour"), (s->mist >> 16 & 255) / 255.0f,
                   (s->mist >> 8 & 255) / 255.0f, (s->mist & 255) / 255.0f);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "t"), (GLfloat)fmod(fr.t, 10000.0));
-    p_glUniform1f(p_glGetUniformLocation(prog_mist, "cam"), fr.cam);
+    p_glUniform1f(p_glGetUniformLocation(prog_mist, "cam"), fr.air_cam);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "wind"), (GLfloat)s->wind);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "haze"), s->haze / 100.0f);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "mist"), s->ground_mist / 100.0f);
@@ -364,7 +364,7 @@ static void heat(void)
     p_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
     use(prog_heat);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "t"), (GLfloat)fmod(fr.t, 10000.0));
-    p_glUniform1f(p_glGetUniformLocation(prog_heat, "cam"), fr.cam);
+    p_glUniform1f(p_glGetUniformLocation(prog_heat, "cam"), fr.air_cam);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "top"), (GLfloat)fr.s->horizon - 50);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "bottom"), ground);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "amount"), 1.1f * strength() * fr.level);

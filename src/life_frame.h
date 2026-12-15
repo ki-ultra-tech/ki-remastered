@@ -20,6 +20,7 @@ typedef struct {
     float level;                // 0 .. 1: fading in and out
     double t;                   // seconds, from the frame number
     float cam;                  // the camera across, picture pixels
+    float air_cam;              // what the mist, haze and heat shimmer move by (life.c says why)
     float flash;                // lightning, 0 .. 1
     float dim;                  // the room's lights flickering: how far they dip, 0 .. 1
     float x0, x1;               // the picture's columns that aren't a black border

@@ -99,9 +99,11 @@ even where the stage's own art is one flat picture.
   table has it as 20;
 - the camera's position across: a word at profile `camera_x` (KI1
   `0x861c0`, KI2 `0x7f5680`), in 24.8 picture pixels. KI2's grows as the
-  view moves right, KI1's shrinks (profile `camera_reversed`); the first
-  version read KI1's the other way round, so its air drifted against the
-  stage as the camera panned;
+  view moves right, KI1's shrinks (profile `camera_reversed`). The
+  particles and the landings' puffs move with the view; the mist, haze and
+  heat shimmer move by the word as the game keeps it, which on KI1 is the
+  other way: KI1's backgrounds are pre-rendered views that turn as they
+  pan, and in play testing its mist looked better so;
 - whether a fight is on: the fighters' blocks (profile `fighter_p1`), as
   training mode reads them;
 - where each fighter is: in its block, the same in both games, its feet on

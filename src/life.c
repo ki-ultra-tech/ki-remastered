@@ -410,6 +410,11 @@ bool life_prepare(life_frame_t *f)
     f->level = level;
     f->t = (double)fr / FPS;
     f->cam = camera();
+    // The mist, haze and heat shimmer move by the camera word as the game
+    // keeps it, which on KI1 runs the other way from the view: on KI1's
+    // stages (pre-rendered views that turn as they pan) that looked better
+    // in play testing than moving them with the floor.
+    f->air_cam = game.camera_reversed ? -f->cam : f->cam;
     f->flash = s->lights == LIFE_LIGHTNING ? lightning(f->t) : 0;
     f->dim = s->lights == LIFE_FLICKER ? flicker(f->t) : 0;
     const uint16_t *fb = video_base();
