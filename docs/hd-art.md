@@ -63,13 +63,24 @@ fades, flashes and costumes still show.
 Killer Instinct's combo names (Triple to Killer, Ultra, and the names an
 [announcer voice pack](announcer-voice-pack.md#names-on-screen) adds) are
 chrome letters 13 pixels tall, which upscalers make lumpy and jagged. They
-don't use the pack: the first time each is shown, its art is made from its
-own pixels, in the colours it is drawn in, with two of Hyllian's pixel-art
-scalers (MIT, ported from the GLSL in `shaders/xbr/`): xBR level 2 for its
-outline (straight edges and sharp corners) and Super-xBR for the shading
-inside it, at 8 times the size, lightly sharpened. That takes under a
-tenth of a second on the loader thread; until then the name is drawn at
-the game's resolution.
+don't use the pack: the first time each is shown, new chrome is made for
+it at 8 times the size (`src/chrome.c`):
+
+- The name's pixels are split into four bands by how bright they are: the
+  dark extrusion under and beside the letters, the shaded faces, the faces
+  and the highlights. That is the game's own layout of facets.
+- Each band's shape is made big with Hyllian's xBR level 2 pixel-art
+  scaler (MIT, ported from the GLSL in `shaders/xbr/`), which keeps
+  straight edges and sharp corners, and rounded off a little. Lone pixels
+  are dropped first.
+- Each band is filled with its own chrome colours, from the profile
+  (`combo_chrome`: light at the top of the letters, darker at the bottom).
+  The light facets get a small bevel lit from the top left, and a thin
+  dark line goes round the whole name.
+
+That takes a few hundredths of a second on the loader thread; until then
+the name is drawn at the game's resolution. The art is recoloured from the
+game's palette like the pack's, so a fade still shows.
 
 | Area | Files |
 |---|---|
@@ -77,7 +88,7 @@ the game's resolution.
 | The routines' addresses, per game | `src/game.h`, `src/game_ki1.c`, `src/game_ki2.c` |
 | Draw lists, erasing, backdrops, stills, the `todo` folder | `src/hd.c`, `src/hd.h` |
 | Loading art on a worker thread and drawing it with OpenGL | `src/hd_gl.c` |
-| The combo names' art | `src/words.c` (which draws are names), `src/xbr.c` (the scalers) |
+| The combo names' art | `src/words.c` (which draws are names), `src/chrome.c` (the chrome), `combo_chrome` in `src/game_ki1.c` |
 | Making a pack | `tools/upscale.py`, `tools/sprites.py` |
 | Setting | `src/config.c` (`video.hd_sprites`), `src/main.c` |
 

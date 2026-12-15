@@ -31,7 +31,8 @@ enum { W_TRIPLE, W_SUPER, W_HYPER, W_MASTER, W_MONSTER, W_BRUTAL, W_KING, W_BLAS
 // picture of: column ranges of whole letters (each with its shadow), and
 // C, D and Z pieced together from parts of others. Q and X can't be.
 static const combo_letter_t ki1_letters[] = {
-    { 'A', 18, { { W_MASTER, 21, 0, 39, 13, 0, 0 } } },
+    { 'A', 18, { { W_MASTER, 22, 0, 39, 8, 1, 0 },             // not the M's dark side in column 21
+                 { W_MASTER, 21, 8, 39, 13, 0, 8 } } },
     { 'B', 17, { { W_BRUTAL, 0, 0, 17, 13, 0, 0 } } },
     { 'C', 19, { { W_KING, 43, 0, 53, 4, 0, 0 },            // G without its bar and the stem under it
                  { W_KING, 43, 4, 52, 9, 0, 4 }, { W_KING, 43, 9, 53, 13, 0, 9 },   // (the bar ends in column 52)
@@ -40,7 +41,7 @@ static const combo_letter_t ki1_letters[] = {
                  { W_BRUTAL, 0, 3, 4, 9, 0, 3 }, { W_BRUTAL, 0, 9, 6, 13, 0, 9 }, { W_AWESOME, 87, 0, 98, 13, 6, 0 } } },
     { 'E', 16, { { W_KILLER, 54, 0, 70, 13, 0, 0 } } },
     { 'G', 19, { { W_KING, 43, 0, 62, 13, 0, 0 } } },
-    { 'I', 8,  { { W_KILLER, 17, 0, 25, 13, 0, 0 } } },
+    { 'I', 8,  { { W_KILLER, 18, 0, 25, 13, 1, 0 } } },       // not the tip of the K's arm
     { 'K', 17, { { W_KILLER, 0, 0, 17, 13, 0, 0 } } },
     { 'L', 15, { { W_KILLER, 25, 0, 40, 13, 0, 0 } } },
     { 'N', 18, { { W_KING, 25, 0, 43, 13, 0, 0 } } },
@@ -48,7 +49,7 @@ static const combo_letter_t ki1_letters[] = {
     { 'R', 18, { { W_KILLER, 70, 0, 88, 13, 0, 0 } } },
     { 'S', 17, { { W_MASTER, 39, 0, 56, 13, 0, 0 } } },
     { 'T', 16, { { W_MASTER, 56, 0, 72, 13, 0, 0 } } },
-    { 'Y', 18, { { W_HYPER, 17, 1, 35, 13, 0, 1 }, { W_HYPER, 17, 0, 34, 1, 0, 0 } } },   // not P's corner
+    { 'Y', 18, { { W_HYPER, 18, 1, 35, 13, 1, 1 }, { W_HYPER, 17, 0, 34, 1, 0, 0 } } },   // not P's corner or H's dark side
     { 'Z', 16, { { W_KILLER, 54, 0, 70, 2, 0, 0 },          // E's top arm, K's arm twice down, L's foot
                  { W_KILLER, 58, 2, 69, 4, 2, 2 }, { W_KILLER, 6, 0, 17, 4, 5, 2 }, { W_KILLER, 7, 1, 17, 4, 0, 6 },
                  { W_KILLER, 25, 9, 40, 13, 0, 9 } } },
@@ -100,6 +101,11 @@ const game_t game_ki1 = {
     .combo_word_names = { "triple", "super", "hyper", "master", "monster", "brutal", "king", "blaster",
                           "awesome", "awesome", "killer", "killer" },
     .combo_letters = ki1_letters, .combo_letters_n = sizeof ki1_letters / sizeof ki1_letters[0],
+    // the blues of the game's own names, made a little richer, light at the top
+    .combo_chrome = { { { 0, 0x2c3a78 }, { 1, 0x101638 } },
+                      { { 0, 0x4e68c4 }, { 1, 0x34489c } },
+                      { { 0, 0xa0cdff }, { 0.5f, 0x73a4ff }, { 1, 0x628cf0 } },
+                      { { 0, 0xf5faff }, { 1, 0xc3ebfa } } },
     .vars = 0x880000, .vars_len = 0x10000,
     // found by recording which code wrote each pixel of a fight frame (v1.5d)
     .blit = 0x880107a8, .blit_op = 0x3c108800, .blit_palette = 0x90000,

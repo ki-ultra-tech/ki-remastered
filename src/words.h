@@ -6,8 +6,8 @@
 // combo_letters). Only what is shown changes: the HD renderer (hd.c)
 // erases the game's picture and draws the name in its place, or at the
 // game's resolution without HD art. In HD every name, the game's own too,
-// is drawn from art made from its pixels with pixel-art scalers (xbr.h),
-// not from the pack. See docs/announcer-voice-pack.md.
+// is drawn in chrome made from its pixels (chrome.h), not from the pack.
+// See docs/announcer-voice-pack.md.
 #pragma once
 #include "sprites.h"
 #include <stdbool.h>

@@ -93,7 +93,7 @@ C, D, Y and Z are pieced together from parts of other letters. The game
 has no Q or X, so the `2013` names Quad and Extreme keep the game's own
 name on screen (Super, Monster).
 
-With HD sprites on (`video.hd_sprites`), the name is drawn in HD from art
+With HD sprites on (`video.hd_sprites`), the name is drawn in HD in chrome
 made from its pixels, as every combo name is (see
 [HD art](hd-art.md#combo-names)); without them it is drawn at the game's
 resolution. The flash and the shrinking at the end are the game's, over
@@ -181,7 +181,7 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   that later draws blended over, such as the flash as the name comes up,
   are blended again over the new name. In HD, `hd_gl.c` loads every
   name's art, the game's own names' too, from `words_art()`, which makes it
-  from the name's pixels (`xbr.c`).
+  from the name's pixels (`chrome.c`).
 - The stand-in and the line are not in save states. They are kept beside
   the last few checkpoints, so run-ahead, rollback and rewind pick them up
   again; loading any other state drops them, and the board's own sound

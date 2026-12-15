@@ -5,7 +5,7 @@
 #include "game.h"
 #include "hd.h"
 #include "mem.h"
-#include "xbr.h"
+#include "chrome.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,9 +41,9 @@ bool words_wanted(void)
     return announcer_on() && cfg.announcer_names != 0 && game.combo_words && game.combo_display;
 }
 
-// Drawing art from a pack: then every name is drawn in HD from its own
-// pixels (xbr.h), the game's own too, not from the pack's art of it,
-// which is lumpy at 13 pixels tall.
+// Drawing art from a pack: then every name is drawn in HD in chrome made
+// from its own pixels (chrome.h), the game's own too, not from the pack's
+// art of it, which is lumpy at 13 pixels tall.
 static bool lettering(void)
 {
     return hd_enabled() && game.combo_words;
@@ -250,7 +250,7 @@ int words_art(uint64_t hash, uint8_t **rgba, uint16_t **ref, int *w, int *h)
         for (int k = 0; k < 3; k++) small[i * 4 + k] = (uint8_t)(c[k] << 3 | c[k] >> 2);
         small[i * 4 + 3] = 255;
     }
-    *rgba = xbr_lettering(small, wd->w, wd->h);
+    *rgba = chrome_lettering(small, wd->w, wd->h, game.combo_chrome);
     free(small);
     *ref = malloc(sizeof e->pal);
     if (!*rgba || !*ref) {
@@ -259,7 +259,7 @@ int words_art(uint64_t hash, uint8_t **rgba, uint16_t **ref, int *w, int *h)
         return 0;
     }
     memcpy(*ref, e->pal, sizeof e->pal);
-    *w = wd->w * XBR_SCALE;
-    *h = wd->h * XBR_SCALE;
+    *w = wd->w * CHROME_SCALE;
+    *h = wd->h * CHROME_SCALE;
     return 1;
 }
