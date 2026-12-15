@@ -8,6 +8,19 @@
 // How a game's stage videos are made (sprites.c)
 enum { BGVIDEO_NONE, BGVIDEO_BLOCKS, BGVIDEO_RUNS };
 
+// Stage life (life.h): what one of the game's stages gets with it on.
+enum { LIFE_NONE, LIFE_SNOW, LIFE_RAIN, LIFE_EMBERS, LIFE_DUST, LIFE_ASH, LIFE_SPARKS, LIFE_PETALS, LIFE_FIREFLIES };
+typedef struct {
+    int stage;                  // the game's number for it (profile stage)
+    struct { int kind, amount; } p[2];  // up to two kinds of particles, amount 1-100
+    int wind;                   // the air's drift across, picture pixels a second (-: leftwards)
+    uint32_t mist;              // the colour of its haze and mist, 0xRRGGBB
+    int haze, ground_mist;      // how thick, 0-100: haze round the far ground, mist on the floor
+    int horizon;                // the picture row where the far ground meets the sky
+    bool heat, storm;           // heat shimmer over the ground; lightning in the sky
+    int fog;                    // 0-100: a bank of mist high over the stage, above the fighters' heads
+} stage_life_t;
+
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
     const char *rom;            // boot ROM file name
@@ -158,6 +171,24 @@ typedef struct {
     // The scoreboard's rows at the top of the picture: the effects (fx.h)
     // take no glow from what is drawn only there.
     int hud_rows;
+    // Stage life (life.h): the stage being fought on (a byte holding the
+    // game's number for it, set for every fight, one- or two-player) and the
+    // camera's position across (a word, 24.8 picture pixels), and what each
+    // stage gets; stages not listed get nothing. stage_alt: a byte that, when
+    // set, says stage stage_alt_of is drawn as stage stage_alt_is instead
+    // (KI1 loads its lava ring as stage 5, the canyon, with a flag).
+    // camera_reversed: the word shrinks as the view moves right (KI1).
+    // fighter_x, _y, _air: offsets in a fighter's block (fighter_p1) of
+    // where its feet are on the picture (16-bit, whole pixels across and
+    // down) and how high it is off the floor (32-bit, 8.8; 0 on it), for
+    // the dust (snow, splash) it kicks up landing; 0 = not known.
+    uint32_t stage, camera_x;
+    bool camera_reversed;
+    uint32_t fighter_x, fighter_y, fighter_air;
+    uint32_t stage_alt;
+    int stage_alt_of, stage_alt_is;
+    const stage_life_t *stage_life;
+    int stage_life_n;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

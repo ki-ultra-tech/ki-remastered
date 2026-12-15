@@ -4,6 +4,7 @@
 #include "video.h"
 #include "config.h"
 #include "fx.h"
+#include "life.h"
 #include "gl_funcs.h"
 #include "hd.h"
 #include "shaders.h"
@@ -285,10 +286,13 @@ static void gl_present(const uint32_t *game, const uint32_t *overlay, int filter
     p_glUniform2f(p_glGetUniformLocation(prog[filter], "dst"), (GLfloat)v.w, (GLfloat)v.h);
     p_glDisable(GL_BLEND);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    bool life = fx && life_gl_prepare();   // weather and air: through the effects' stage mask
     if (hd) hd_gl_draw_layers();
     if (fx) fx_gl_ground();         // soft shadows on the stage, under the sprites
+    if (life) life_gl_back();       // the air behind the fighters
     if (hd) hd_gl_draw_sprites();
     if (fx) fx_gl_over();           // the glow
+    if (life) life_gl_front();      // and in front of them
     if (hd || fx) {
         p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
         p_glEnableVertexAttribArray(0);

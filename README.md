@@ -335,8 +335,8 @@ a problem.
 
 **Graphics:** fullscreen (borderless, or exclusive at a chosen display
 mode), window size, scaling (fit 4:3, integer, stretch), shader, shader
-parameters, glow and soft shadows, frame pacing and the performance
-overlay.
+parameters, glow and soft shadows, stage life, frame pacing and the
+performance overlay.
 
 **Controls:** rebind both players' keys, the gamepad buttons and all hotkeys
 (select one, press the new key or button; Backspace unbinds). Also there:
@@ -515,6 +515,17 @@ Two options in Menu → Graphics, both off by default (the arcade's look):
 
 They work with or without HD sprites, but not while a shader preset is on.
 See [docs/glow-and-soft-shadows.md](docs/glow-and-soft-shadows.md).
+
+### Stage life
+
+**Stage life** in Menu → Graphics (`stage_life = subtle` or `strong` in
+`[video]`, off by default) gives each stage weather and air in a fight:
+snow, rain, embers, dust, ash, sparks, petals or fireflies, haze on the
+horizon and mist on the floor, heat shimmer and lightning on some. They
+are drawn in layers in front of and behind the fighters that move with the
+camera as far as their depth says, so the near snow streams past while the
+far haze hangs back. It works with or without HD sprites, but not while a
+shader preset is on. See [docs/stage-life.md](docs/stage-life.md).
 
 ## Training mode
 

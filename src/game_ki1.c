@@ -2,6 +2,27 @@
 // 0, which turns the features using them off.
 #include "game.h"
 
+// Stage life (life.h), by the game's stage number: what each looks like
+// it would have in the air. Rows were picked from fight frames.
+static const stage_life_t ki1_life[] = {
+    // stage particles                                   wind  mist      haze  ground  horizon  heat   storm  fog
+    {   0, { { LIFE_NONE, 0 } },                           2, 0xa4a88c,  15,  10, 110, false, false,  0 }, // the boxing gym (Combo's): no specks in the air
+    {   1, { { LIFE_DUST, 60 } },                          3, 0xab7b54,  25,  15, 120, false, false,  0 }, // the castle's library
+    {   2, { { LIFE_RAIN, 70 } },                        -25, 0xb4c0d2,   0,   0, 130, false, false,  0 }, // the street: rain only
+    {   3, { { LIFE_SNOW, 220 } },                        12, 0xe4ecf8,  35,  30, 120, false, false,  0 }, // the temple in the snow (Glacius's): heavy snow
+    {   4, { { LIFE_DUST, 35 } },                          4, 0x8c947c,  30,  30, 140, false, false,  0 }, // the castle's bridge
+    {   5, { { LIFE_DUST, 50 } },                         20, 0xffb46c,  35,  10, 110, true,  false,  0 }, // the canyon at sunset
+    {   6, { { LIFE_RAIN, 75 } },                        -18, 0x7c8cb4,   0,   0, 150, false, false,  0 }, // the castle's roof at night: rain only, as Orchid's
+    {   7, { { LIFE_RAIN, 75 } },                        -18, 0x7c8cb4,   0,   0, 140, false, false,  0 }, // the rooftop at night (Orchid's): rain only
+    {   8, { { LIFE_NONE, 0 } },                           0, 0xd8b08c,   0,   0, 150, false, false,  0 }, // the rooftop at sunset (Cinder's): only the dust of landings
+    {  10, { { LIFE_EMBERS, 50 }, { LIFE_DUST, 30 } },     4, 0xdb843c,  25,  15, 130, false, false,  0 }, // the golden temple
+    {  11, { { LIFE_SNOW, 100 } },                        30, 0xe4ecf8,  40,  35, 125, false, false,  0 }, // the mountain in the snow
+    {  12, { { LIFE_DUST, 40 } },                          2, 0x6c8463,  20,  45, 140, false, false,  0 }, // the ship's hold
+    {  14, { { LIFE_EMBERS, 70 }, { LIFE_ASH, 25 } },      3, 0xff7830,  25,  25, 150, true,  false,  0 }, // the temple over lava (the last fight)
+    {  15, { { LIFE_SPARKS, 60 }, { LIFE_DUST, 30 } },     0, 0x938b84,  30,  20, 130, false, false,  0 }, // the factory
+    {  20, { { LIFE_EMBERS, 90 }, { LIFE_ASH, 30 } },      5, 0xff7830,  30,  25, 160, true,  false,  0 }, // the ring over lava
+};
+
 const game_t game_ki1 = {
     .id = "ki1",
     .title = "Killer Instinct",
@@ -62,6 +83,14 @@ const game_t game_ki1 = {
     .shade = 0x8801c740, .shade_rev = 0x8801c820, .shade_op = 0x0014ad03,
     .tex = 0x8801b9ac, .tex_rev = 0x8801baec, .tex_op = 0x240700ef,
     .hud_rows = 32,
+    // found by comparing fights on each stage, and walking (v1.5d); the
+    // stage is the one the game picks for every fight (0x8808dc28 holds only
+    // the last random pick of two-player fights), before stages 6-9 share
+    // one set of art at 0x86238; stage 20 is loaded as 5 with 0x34f3a set
+    .stage = 0x8623a, .camera_x = 0x861c0, .camera_reversed = true,
+    .fighter_x = 0x6a, .fighter_y = 0x6e, .fighter_air = 0x0c,   // by jumping and walking
+    .stage_alt = 0x34f3a, .stage_alt_of = 5, .stage_alt_is = 20,
+    .stage_life = ki1_life, .stage_life_n = sizeof ki1_life / sizeof ki1_life[0],
 
     // found by changing the difficulty in the game's operator menu (both versions)
     .adj_data = 0x1a00, .adj_len = 512, .adj_difficulty = 0x1a18,

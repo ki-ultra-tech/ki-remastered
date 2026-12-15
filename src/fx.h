@@ -43,6 +43,9 @@ bool fx_gl_init(void);
 bool fx_gl_prepare(uint32_t *picture);
 void fx_gl_ground(void);
 void fx_gl_over(void);
+// For stage life (life.h): this frame's, and its stage mask (a GL texture).
+const fx_frame_t *fx_gl_frame(void);
+unsigned fx_gl_stage(void);
 // Tests: the current picture with HD art (if on) and the effects at w x h,
 // offscreen, to a PNG (KI2_HD_SHOT in headless runs).
 bool fx_gl_shot(const char *path, int w, int h);
