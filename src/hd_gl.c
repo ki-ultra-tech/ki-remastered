@@ -39,8 +39,15 @@ static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
 
-static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_add, prog_copy, prog_text;
+static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_add, prog_copy, prog_text, prog_screen;
 static GLuint tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows, tex_ramp, tex_dark;
+// The picture last drawn, for billboards that show the fight (HD_SCREEN):
+// its size, whether it is the HD frame (else the game's own picture, the
+// right way up) and when it was taken; used: this frame has such a billboard.
+static GLuint tex_screen;
+static int screen_w, screen_h;
+static bool screen_hd, screen_used;
+static uint64_t screen_at;
 static bool aniso;
 static uint8_t cover[320 * 240], bd_mask[320 * 240], bd_dark[320 * 240];
 static hd_item_t items[MAX_ITEMS];
@@ -282,14 +289,19 @@ static const char *fs_bd =
     "}\n";
 
 // A picture added to what is under it (blended by adding), where an HD layer
-// shows: elsewhere the picture has it already.
+// shows (one drawn before it, below: a cloud isn't over what the game drew
+// after it): elsewhere the picture has it already. Only on the picture (a
+// cloud may hang over its edges).
 static const char *fs_add =
     "#version 120\n"
     "uniform sampler2D art, mask;\n"
     "uniform vec4 rect;\n"
+    "uniform float below;\n"
     "varying vec2 tc, pic;\n"
     "void main() {\n"
-    "    if (texture2D(mask, (floor(pic) + 0.5) / vec2(320.0, 240.0)).r == 0.0) discard;\n"
+    "    if (any(lessThan(pic, vec2(0.0))) || any(greaterThanEqual(pic, vec2(320.0, 240.0)))) discard;\n"
+    "    float m = texture2D(mask, (floor(pic) + 0.5) / vec2(320.0, 240.0)).r * 255.0;\n"
+    "    if (m < 0.5 || m > below - 0.5) discard;\n"
     "    gl_FragColor = vec4(texture2D(art, (pic - rect.xy) / rect.zw).rgb, 1.0);\n"
     "}\n";
 
@@ -379,6 +391,30 @@ static const char *fs_shade =
     "    gl_FragColor = vec4(shadowed(texture2D(ramp, vec2(s / 256.0, ramprow)).rgb), 1.0);\n"
     "}\n";
 
+// A billboard showing the fight: the picture last drawn, made smaller as
+// the game does, each pixel the mean of what it covers (3 x 3 filtered
+// reads, as far apart as a pixel here covers there).
+static const char *fs_screen =
+    "#version 120\n"
+    "uniform sampler2D art, mask, src;\n"
+    "uniform float layer, flip;\n"
+    "uniform vec4 screen;\n"
+    "varying vec2 tc, pic;\n"
+    "void main() {\n"
+    "    vec2 n = floor(pic), at = (n + 0.5) / vec2(320.0, 240.0);\n"
+    "    if (abs(texture2D(mask, at).r * 255.0 - layer) > 0.5) discard;\n"
+    "    vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
+    "    vec2 from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
+    "    vec2 g = screen.xy + (from - 0.5) * screen.zw, d = screen.zw * abs(vec2(dFdx(pic.x), dFdy(pic.y))) / 3.0;\n"
+    "    vec3 c = vec3(0.0);\n"
+    "    for (int i = -1; i <= 1; i++)\n"
+    "        for (int j = -1; j <= 1; j++) {\n"
+    "            vec2 q = (g + vec2(i, j) * d) / vec2(320.0, 240.0);\n"
+    "            c += texture2D(art, vec2(q.x, mix(q.y, 1.0 - q.y, flip))).rgb;\n"
+    "        }\n"
+    "    gl_FragColor = vec4(c / 9.0, 1.0);\n"
+    "}\n";
+
 static const char *vs_copy =
     "#version 120\n"
     "attribute vec2 pos;\n"
@@ -429,7 +465,12 @@ bool hd_gl_init(void)
     if (!hd_enabled()) return false;
     if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_floor = program(vs_hd, fs_floor)) ||
         !(prog_flat = program(vs_hd, fs_flat)) || !(prog_shade = program(vs_hd, fs_shade)) || !(prog_add = program(vs_hd, fs_add)) ||
-        !(prog_copy = program(vs_copy, fs_copy)) || !(prog_text = program(vs_hd, fs_text))) return false;
+        !(prog_copy = program(vs_copy, fs_copy)) || !(prog_text = program(vs_hd, fs_text)) ||
+        !(prog_screen = program(vs_hd, fs_screen))) return false;
+    p_glUseProgram(prog_screen);
+    p_glUniform1i(p_glGetUniformLocation(prog_screen, "art"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_screen, "src"), 1);
+    p_glUniform1i(p_glGetUniformLocation(prog_screen, "mask"), 2);
     p_glUseProgram(prog_text);
     p_glUniform1i(p_glGetUniformLocation(prog_text, "art"), 0);
     p_glUniform1i(p_glGetUniformLocation(prog_text, "cover"), 2);
@@ -487,6 +528,7 @@ bool hd_gl_init(void)
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, HD_MAX_LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     tex_pic = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 320, 240, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+    tex_screen = texture(GL_LINEAR);
     arts = calloc(SLOTS, sizeof *arts);
     mu = SDL_CreateMutex();
     cv = SDL_CreateCond();
@@ -501,6 +543,27 @@ bool hd_gl_init(void)
     return true;
 }
 
+static bool is_floor(int kind) { return kind == HD_FLOOR || kind == HD_FLAT || kind == HD_SHADE; }
+
+// The picture for this frame's billboards that show the fight: the last
+// HD frame if it was taken lately, else the game's own picture.
+static bool screen_ready(void)
+{
+    if (screen_hd && screen_at + 2 >= frame) return true;
+    static uint32_t px[320 * 240];
+    const uint16_t *f = video_base();
+    for (int p = 0; p < 320 * 240; p++) {
+        uint32_t r = f[p] & 31, g = f[p] >> 5 & 31, b = f[p] >> 10 & 31;
+        px[p] = (r * 255 / 31) << 16 | (g * 255 / 31) << 8 | b * 255 / 31;
+    }
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, tex_screen);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 320, 240, 0, GL_BGRA, GL_UNSIGNED_BYTE, px);
+    screen_w = 320; screen_h = 240;
+    screen_hd = false;
+    return true;
+}
+
 // The floor pieces' rows, 6 columns a layer: where each is in the texture,
 // and its edges. Rows a piece doesn't have take the nearest that it does,
 // for the mean between rows at its top and bottom.
@@ -508,7 +571,7 @@ static void upload_rows(void)
 {
     static uint8_t px[240][ROW_COLS * HD_MAX_LAYERS][4];
     for (int i = 0; i < nbd; i++) {
-        if (!bd_ready[i] || bds[i].kind == HD_PICTURE) continue;
+        if (!bd_ready[i] || !is_floor(bds[i].kind)) continue;
         const int32_t *r = bds[i].rows_at;
         for (int part = 0; part < 2; part++) {      // columns 0-3 (the texture), 4-5 (the edges)
             int c0 = part ? 4 : 0, c1 = part ? 6 : 4, last = -1;
@@ -556,11 +619,13 @@ bool hd_gl_prepare(uint32_t *picture)
     nitems = hd_prepare(picture, cover, items, MAX_ITEMS, ready, bd_mask, bd_src, bd_dark, bds, &nbd);
     int nready = 0;
     bool floors = false;
+    screen_used = false;
     for (int i = 0; i < nbd; i++) {
         bd_ready[i] = bds[i].kind == HD_FLAT || bds[i].kind == HD_SHADE ||
-                      ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR);
+                      (bds[i].kind == HD_SCREEN ? screen_used || (screen_used = screen_ready()) :
+                       ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR));
         nready += bd_ready[i];
-        floors |= bd_ready[i] && bds[i].kind != HD_PICTURE && bds[i].kind != HD_ADD;
+        floors |= bd_ready[i] && is_floor(bds[i].kind);
     }
     if (!wait_load) {               // the next frames of a movie, ahead (after this
                                     // frame's, which come first)
@@ -624,9 +689,26 @@ bool hd_gl_prepare(uint32_t *picture)
     return true;
 }
 
+// A billboard showing the fight.
+static void draw_screen(const hd_backdrop_t *b)
+{
+    p_glUseProgram(prog_screen);
+    p_glUniform1f(p_glGetUniformLocation(prog_screen, "layer"), (GLfloat)b->layer);
+    p_glUniform1f(p_glGetUniformLocation(prog_screen, "flip"), screen_hd ? 1.0f : 0.0f);
+    p_glUniform4f(p_glGetUniformLocation(prog_screen, "screen"), b->screen[0], b->screen[1], b->screen[2], b->screen[3]);
+    p_glActiveTexture(GL_TEXTURE1);
+    p_glBindTexture(GL_TEXTURE_2D, tex_src);
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, tex_screen);
+    const GLfloat pos[8] = { (GLfloat)b->x0, (GLfloat)b->y1, (GLfloat)b->x1, (GLfloat)b->y1, (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->x1, (GLfloat)b->y0 };
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
+    p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
 static void draw_layer(int i, bool edges)
 {
     const hd_backdrop_t *b = &bds[i];
+    if (b->kind == HD_SCREEN) { draw_screen(b); return; }
     GLuint pr = b->kind == HD_FLOOR ? prog_floor : b->kind == HD_FLAT ? prog_flat : b->kind == HD_SHADE ? prog_shade : prog_bd;
     p_glUseProgram(pr);
     p_glUniform1f(p_glGetUniformLocation(pr, "layer"), (GLfloat)b->layer);
@@ -668,6 +750,7 @@ static void draw_added(const hd_backdrop_t *b)
     p_glActiveTexture(GL_TEXTURE0);
     p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
     p_glUniform4f(p_glGetUniformLocation(prog_add, "rect"), (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->width, (GLfloat)b->rows);
+    p_glUniform1f(p_glGetUniformLocation(prog_add, "below"), b->before ? (GLfloat)b->layer : 256.0f);
     const GLfloat pos[8] = { (GLfloat)b->x0, (GLfloat)b->y1, (GLfloat)b->x1, (GLfloat)b->y1, (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->x1, (GLfloat)b->y0 };
     p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -687,7 +770,7 @@ static void draw_backdrops(void)
     for (int i = 0; i < nbd; i++)
         if (bd_ready[i] && bds[i].kind != HD_ADD) draw_layer(i, false);
     for (int i = 0; i < nbd; i++)                   // the floor's straight edges
-        if (bd_ready[i] && bds[i].kind != HD_PICTURE && bds[i].kind != HD_ADD) draw_layer(i, true);
+        if (bd_ready[i] && is_floor(bds[i].kind)) draw_layer(i, true);
     for (int i = 0; i < nbd; i++)                   // pictures added over them
         if (bd_ready[i] && bds[i].kind == HD_ADD) draw_added(&bds[i]);
     p_glDisable(GL_BLEND);
@@ -779,6 +862,24 @@ void hd_gl_draw(void)
     hd_gl_draw_sprites();
 }
 
+bool hd_gl_capture(void)
+{
+    if (!ready_gl || !screen_used) return false;
+    GLint vp[4];
+    p_glGetIntegerv(GL_VIEWPORT, vp);
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, tex_screen);
+    if (screen_w != vp[2] || screen_h != vp[3]) {
+        p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, vp[2], vp[3], 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        screen_w = vp[2]; screen_h = vp[3];
+    }
+    p_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+    bool again = !screen_hd;
+    screen_hd = true;
+    screen_at = frame;
+    return again;
+}
+
 void hd_gl_layer_shadows(bool on) { layer_shadows = on; }
 
 // An offscreen framebuffer of w x h to draw into, bound (false: none).
@@ -819,6 +920,16 @@ static void render(const uint32_t *pic, int w, int h, uint32_t *px)
     p_glEnableVertexAttribArray(0);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     hd_gl_draw();
+    if (hd_gl_capture()) {          // billboards that show the fight: from this frame, in HD
+        p_glUseProgram(prog_copy);
+        p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+        p_glEnableVertexAttribArray(0);
+        p_glDisableVertexAttribArray(1);
+        p_glActiveTexture(GL_TEXTURE0);
+        p_glBindTexture(GL_TEXTURE_2D, tex_pic);
+        p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        hd_gl_draw();
+    }
     p_glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
 }
 

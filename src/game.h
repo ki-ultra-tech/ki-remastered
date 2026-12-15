@@ -152,6 +152,26 @@ typedef struct {
     // The backdrop blitter (sprites.c): copies rows of a wide 15-bit picture
     // to the screen, scrolled; backdrop_op is the instruction 16 bytes in.
     uint32_t backdrop, backdrop_op;
+    // Billboards the game redraws inside a backdrop picture every frame or
+    // so (KI1's night rooftop; sprites.c): the routine that redraws them
+    // (its address and the instruction 16 bytes in), a word holding the
+    // address of their list (a count, then a pointer to each: a word for
+    // its type, then x and y, where it goes: header + y * stride + 2x), and
+    // a pointer to a word holding the picture's address. Type 1 shows a
+    // picture of its own (width and rows the next two words), type 0 the
+    // framebuffer made smaller: inset_copy = { width, rows, the framebuffer
+    // pixel its first comes from (x, y), the steps across and down }, each
+    // the mean of that pixel and the one 2 to its right.
+    uint32_t insets, insets_op, insets_list, insets_pic;
+    int inset_copy[6];
+    // Clouds added to the framebuffer, colour by colour as far as full
+    // (sprites.c): where the routine that adds one goes on once it knows
+    // where (a1 its block: width and rows at +0x30 and +0x34; s7 x and t8 y,
+    // in 24.8, of its middle across and its top), the instruction 16 bytes
+    // on, a pointer to its table of the picture shifted right 0 to 3 pixels
+    // (one for each x % 4, for 8-byte writes; each with a header of width,
+    // rows and two zeros), and where the framebuffer's address is.
+    uint32_t clouds, clouds_op, clouds_tab, clouds_fb;
     // The decoder of the stages' background videos (sprites.c), which fills
     // a whole framebuffer: its address, the instruction 16 bytes in, where it
     // returns to, how the videos are made (BGVIDEO_*) and where the

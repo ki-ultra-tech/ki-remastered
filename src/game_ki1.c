@@ -143,6 +143,12 @@ const game_t game_ki1 = {
     .glow_tables = 0x88034714, .glow_select = 0x880861fc,
     .blit_dest = 0x86200,
     .backdrop = 0x88018c98, .backdrop_op = 0x04a1000d,
+    // the night rooftop's two billboards: an advert, and the fight made
+    // small (found by recording what wrote to its sky, v1.5d)
+    .insets = 0x880160cc, .insets_op = 0x8c640000, .insets_list = 0x8808dff8, .insets_pic = 0x880359ec,
+    .inset_copy = { 58, 39, 15, 0, 5, 6 },
+    // the clouds drifting over the night rooftop (found the same way)
+    .clouds = 0x88016694, .clouds_op = 0x00641821, .clouds_tab = 0x880359e8, .clouds_fb = 0x88040dc8,
     .bgvideo = 0x88030ac0, .bgvideo_op = 0x90636238, .bgvideo_ret = 0x8800ce20,
     .bgvideo_vars = { 0x885b1000 }, .bgvideo_format = BGVIDEO_BLOCKS,
     .movie = { 0x88031250, 0x880313fc }, .movie_op = { 0x1840002a, 0x1840002c },

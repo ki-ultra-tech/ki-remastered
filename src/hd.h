@@ -45,8 +45,11 @@ typedef struct {
 // holds any layer.
 #define HD_MAX_LAYERS 255
 // Or a picture added to what is under it (HD_ADD), over the other layers,
-// where any of them shows.
-enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE, HD_ADD };
+// where any of them shows. Or the HD picture itself, made smaller
+// (HD_SCREEN: a billboard showing the fight, sprites.h's live insets): the
+// last frame drawn, round screen[0] + x * screen[2], screen[1] + y *
+// screen[3] for the middle of its pixel (x, y).
+enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE, HD_ADD, HD_SCREEN };
 typedef struct {
     uint64_t hash;              // the art (0 for HD_FLAT)
     int width, rows;
@@ -63,6 +66,8 @@ typedef struct {
     float plane[3];
     int ramp_n;
     const uint16_t *ramp_at;
+    float screen[4];
+    bool before;                // HD_ADD: only over the layers drawn before it (a cloud)
 } hd_backdrop_t;
 
 // Start watching, with the art in pack_dir. False if the game's blitter
@@ -141,6 +146,11 @@ void hd_gl_draw(void);          // into the current viewport, which shows the 32
 // the sprites.
 void hd_gl_draw_layers(void);
 void hd_gl_draw_sprites(void);
+// After the frame is drawn, with its viewport still set: keep it for the
+// billboards that show the fight (HD_SCREEN) next frame. True if this
+// frame's were drawn from the game's own picture (there was no HD frame
+// yet): drawing the frame again shows them in HD (screenshots).
+bool hd_gl_capture(void);
 // Shadows over the HD layers: drawn by the layers (true, the default), or
 // left to the effects (fx.h: soft shadows).
 void hd_gl_layer_shadows(bool on);

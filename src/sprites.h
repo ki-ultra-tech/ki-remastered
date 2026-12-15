@@ -55,6 +55,23 @@ typedef void (*sprite_watch_fn)(const sprite_draw_t *d);
 // memory and on the disk a picture starts with int16 stride (width + 4) and
 // rows, and two zeros; row r column c is the pixel at stride * r + 4 + c
 // (the blitter reads 8 bytes on from a row's start).
+//
+// A picture may have insets the game redraws every frame or so (profile
+// insets: KI1's billboards on the night rooftop). The picture is then the
+// one it was before they changed (hash, pixels), and each inset is given
+// as it is now: a picture of its own, or (live) the framebuffer made
+// smaller, the middle of inset pixel (u, v) showing the framebuffer round
+// (from_x + u * step_x, from_y + v * step_y), in pixels (their middles at
+// .5).
+#define MAX_INSETS 4
+typedef struct {
+    int x, y, w, h;             // where in the picture
+    bool live;
+    uint64_t hash;              // of its pixels (not live)
+    const uint16_t *pixels;     // w x h, BGR555, as the picture has them now
+    float from_x, from_y, step_x, step_y;
+} backdrop_inset_t;
+
 typedef struct {
     uint32_t va;                // the picture (its header)
     uint64_t hash;              // of its pixels: width x rows, as read
@@ -64,6 +81,8 @@ typedef struct {
     int scroll;                 // screen column 0 shows picture column scroll (0..width-1)
     int row;                    // the screen row src_row goes to (may be < 0)
     int buffer;                 // the framebuffer it draws into
+    int ninsets;
+    backdrop_inset_t inset[MAX_INSETS];
 } backdrop_draw_t;
 
 typedef void (*backdrop_watch_fn)(const backdrop_draw_t *d);
@@ -166,6 +185,22 @@ typedef struct {
 
 typedef void (*portrait_watch_fn)(const portrait_draw_t *d);
 bool portraits_watch(portrait_watch_fn fn);
+
+// A picture the game adds to what the framebuffer has, each colour as far
+// as full (profile clouds: KI1's clouds drifting over the night rooftop),
+// before it does. Its top left at (x, y), which may be off the screen. The
+// game adds a copy of it shifted right x & 3 pixels (shifted: as wide and
+// as many rows) at column x & ~3, in whole groups of 4 pixels on the
+// screen.
+typedef struct {
+    int buffer;
+    bg_picture_t pic;
+    int x, y;
+    const uint16_t *shifted;
+} cloud_draw_t;
+
+typedef void (*cloud_watch_fn)(const cloud_draw_t *d);
+bool clouds_watch(cloud_watch_fn fn);
 
 // A rectangle of the framebuffer darkened (profile darken), x0 .. x1 - 1,
 // y0 .. y1 - 1, before it is.

@@ -213,17 +213,83 @@ static bool read_backdrop(uint32_t va, int width, int rows, uint16_t *px)
     return true;
 }
 
-// The pictures don't change during a fight: a sample of rows says if it's
-// the one read last time, without reading it all every frame.
-static uint64_t sample_hash(uint32_t va, int width, int rows)
+/* The billboards the game redraws inside a picture (profile insets), as
+   their list said when its routine last ran: x, y as the list has them,
+   and the picture's header then; age: backdrops drawn since. */
+typedef struct { int x, y, w, h; bool live; } inset_t;
+static inset_t ins[MAX_INSETS];
+static int nins, ins_age;
+static uint32_t ins_pic, ins_head;
+static bool ins_hooked;
+static uint16_t ins_px[MAX_INSETS][128 * 128];
+
+static void on_insets(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)c; (void)user;
+    uint32_t op, list, pic, n;
+    nins = 0;
+    if (!hook_peek(game.insets + 16, &op, 4) || op != game.insets_op || !hook_peek(game.insets_list, &list, 4) ||
+        !hook_peek(game.insets_pic, &pic, 4) || !hook_peek(pic, &pic, 4) || !hook_peek(pic, &ins_head, 4) ||
+        !hook_peek(list, &n, 4)) return;
+    for (uint32_t i = 0; i < n && i < 16 && nins < MAX_INSETS; i++) {
+        uint32_t at;
+        int32_t o[5];
+        if (!hook_peek(list + 4 + 4 * i, &at, 4) || !hook_peek(at, o, sizeof o) || (o[0] != 0 && o[0] != 1)) continue;
+        inset_t *s = &ins[nins++];
+        s->live = o[0] == 0;
+        s->x = o[1]; s->y = o[2];
+        s->w = s->live ? game.inset_copy[0] : o[3];
+        s->h = s->live ? game.inset_copy[1] : o[4];
+    }
+    ins_pic = pic;
+    ins_age = 0;
+}
+
+// The insets of the picture at hdr (width x rows), in its pixels; none if
+// their routine hasn't run lately (another stage) or they're for another.
+static int insets_of(uint32_t hdr, int width, int rows, inset_t *out)
+{
+    uint32_t head, stride = (uint32_t)(width + 4) * 2;
+    if (!nins || hdr != ins_pic || ++ins_age > 60 || !hook_peek(hdr, &head, 4) || head != ins_head) return 0;
+    int n = 0;
+    for (int i = 0; i < nins; i++) {
+        int64_t at = (int64_t)ins[i].y * stride + 2 * (int64_t)ins[i].x - 8;
+        inset_t s = ins[i];
+        if (at < 0 || s.w <= 0 || s.h <= 0 || s.w > 128 || s.h > 128) continue;
+        s.y = (int)(at / stride);
+        s.x = (int)(at % stride / 2);
+        if (s.x + s.w <= width && s.y + s.h <= rows) out[n++] = s;
+    }
+    return n;
+}
+
+// The pictures don't change during a fight but for their insets: a sample
+// of rows (without them) says if it's the one read last time, without
+// reading it all every frame.
+static uint64_t sample_hash(uint32_t va, int width, int rows, const inset_t *in, int nin)
 {
     uint64_t h = sprite_hash(&va, 4) ^ (uint64_t)width << 32 ^ (uint64_t)rows << 48;
     static uint16_t line[4100];
     for (int y = 0; y < rows; y += 15) {
         if (!hook_peek(va + 8 + (uint32_t)(y * (width + 4) * 2), line, (size_t)width * 2)) return 0;
+        for (int i = 0; i < nin; i++)
+            if (y >= in[i].y && y < in[i].y + in[i].h) memset(line + in[i].x, 0, (size_t)in[i].w * 2);
         h = h * 31 + sprite_hash(line, (size_t)width * 2);
     }
     return h | 1;
+}
+
+// Two versions of a picture the same but for its insets?
+static bool same_outside(const uint16_t *a, const uint16_t *b, int width, int rows, const inset_t *in, int nin)
+{
+    for (int y = 0; y < rows; y++)
+        for (int x = 0; x < width; x++) {
+            bool inside = false;
+            for (int i = 0; i < nin && !inside; i++)
+                inside = x >= in[i].x && x < in[i].x + in[i].w && y >= in[i].y && y < in[i].y + in[i].h;
+            if (!inside && a[y * width + x] != b[y * width + x]) return false;
+        }
+    return true;
 }
 
 // The pictures seen lately, with their pixels.
@@ -255,24 +321,50 @@ static void on_backdrop(uint32_t pc, bool link, const cpu_t *c, void *user)
         if (at < 0x88000000u || at > va || !hook_peek(at, h, 8)) break;
         if (h[0] == width + 4 && h[1] >= k + rows && h[1] <= 512 && !h[2] && !h[3]) { hdr = at; src_row = k; all = h[1]; break; }
     }
+    inset_t in[MAX_INSETS];
+    int nin = insets_of(hdr, width, all, in);
     static known_t known[4];
     static int next;
-    uint64_t sh = sample_hash(hdr, width, all);
+    uint64_t sh = sample_hash(hdr, width, all, in, nin);
     if (!sh) return;
-    known_t *k = NULL;
+    known_t *k = NULL, *same = NULL;
     for (int i = 0; i < 4; i++)
-        if (known[i].va == hdr && known[i].width == width && known[i].rows == all && known[i].sample == sh) k = &known[i];
+        if (known[i].va == hdr && known[i].width == width && known[i].rows == all) {
+            if (known[i].sample == sh) k = &known[i];
+            else same = &known[i];
+        }
     if (!k) {
-        k = &known[next++ & 3];
-        free(k->px);
-        *k = (known_t){ hdr, width, all, sh, 0, malloc((size_t)width * all * 2) };
-        if (!k->px || !read_backdrop(hdr, width, all, k->px)) { free(k->px); memset(k, 0, sizeof *k); return; }
-        k->hash = sprite_hash(k->px, (size_t)width * all * 2);
+        uint16_t *px = malloc((size_t)width * all * 2);
+        if (!px || !read_backdrop(hdr, width, all, px)) { free(px); return; }
+        if (same && nin && same_outside(same->px, px, width, all, in, nin)) {
+            k = same;                       // still the picture it was, before its insets changed
+            k->sample = sh;
+            free(px);
+        } else {
+            k = &known[next++ & 3];
+            free(k->px);
+            *k = (known_t){ hdr, width, all, sh, sprite_hash(px, (size_t)width * all * 2), px };
+        }
     }
-    backdrop_draw_t d = { hdr, k->hash, k->px, width, all, src_row, rows, 0, 0, dest >= 0x58000 };
+    backdrop_draw_t d = { hdr, k->hash, k->px, width, all, src_row, rows, 0, 0, dest >= 0x58000, 0, { { 0 } } };
     d.row = (int)((dest - (d.buffer ? 0x58000 : 0x30000)) / 640) + (int32_t)c->r[5];
     int s = (int32_t)c->r[4] % width;
     d.scroll = s < 0 ? s + width : s;
+    // the insets as they are now
+    for (int i = 0; i < nin; i++) {
+        backdrop_inset_t *o = &d.inset[d.ninsets];
+        uint16_t *px = ins_px[d.ninsets];
+        bool ok = true;
+        for (int y = 0; y < in[i].h && ok; y++)
+            ok = hook_peek(hdr + 8 + (uint32_t)((in[i].y + y) * (width + 4) + in[i].x) * 2, px + y * in[i].w, (size_t)in[i].w * 2);
+        if (!ok) continue;
+        *o = (backdrop_inset_t){ in[i].x, in[i].y, in[i].w, in[i].h, in[i].live, 0, px, 0, 0, 0, 0 };
+        if (in[i].live) {
+            const int *cp = game.inset_copy;
+            o->from_x = cp[2] + 1.5f; o->from_y = cp[3] + 0.5f; o->step_x = (float)cp[4]; o->step_y = (float)cp[5];
+        } else o->hash = sprite_hash(px, (size_t)in[i].w * in[i].h * 2);
+        d.ninsets++;
+    }
     for (int i = 0; i < nbd; i++) bd_watchers[i](&d);
 }
 
@@ -1051,6 +1143,42 @@ static void on_portrait(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int k = 0; k < npt; k++) pt_watchers[k](&d);
 }
 
+/* A cloud (profile clouds): the routine has worked out where; it adds the
+   version of its picture shifted right by mid % 4 at left & ~3 (left: the
+   middle less half the width), whole rows of 8 bytes, unless it would go
+   below row 239. Passed on as its unshifted picture where that puts it. */
+static cloud_watch_fn cl_watchers[MAX_WATCH];
+static int ncl;
+
+static void on_cloud(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, tab, pic, fb, obj = (uint32_t)c->r[5];
+    int32_t wh[2];
+    int16_t hdr[4];
+    if (!hook_peek(game.clouds + 16, &op, 4) || op != game.clouds_op || !hook_peek(obj + 0x30, wh, 8) ||
+        !hook_peek(game.clouds_tab, &tab, 4) || !hook_peek(tab, &pic, 4) || !hook_peek(pic, hdr, 8) ||
+        !hook_peek(game.clouds_fb, &fb, 4)) return;
+    int w = wh[0], h = wh[1], mid = (int32_t)c->r[23] >> 8, y = (int32_t)c->r[24] >> 8, left = mid - (w >> 1);
+    int x = (left & ~3) + (mid & 3);
+    uint32_t spic;
+    fb &= 0x1fffffff;
+    if (w <= 0 || h <= 0 || w > 640 || h > 240 || hdr[0] != w || hdr[1] != h || (fb != 0x30000 && fb != 0x58000)) return;
+    if (y + h <= 0 || y > 239 - h || left >= 320 || left + w <= 0) return;
+    static uint16_t px[640 * 240], shifted[640 * 240];
+    if (!hook_peek(pic + 8, px, (size_t)w * h * 2) || !hook_peek(tab + 4 * (uint32_t)(mid & 3), &spic, 4) ||
+        !hook_peek(spic + 8, shifted, (size_t)w * h * 2)) return;
+    cloud_draw_t d = { fb == 0x58000, { sprite_hash(px, (size_t)w * h * 2), px, w, h, false }, x, y, shifted };
+    for (int k = 0; k < ncl; k++) cl_watchers[k](&d);
+}
+
+bool clouds_watch(cloud_watch_fn fn)
+{
+    if (!game.clouds || ncl == MAX_WATCH) return false;
+    cl_watchers[ncl++] = fn;
+    return ncl > 1 || hook_add(game.clouds, on_cloud, NULL);
+}
+
 bool portraits_watch(portrait_watch_fn fn)
 {
     if (!game.portrait || npt == MAX_WATCH) return false;
@@ -1666,6 +1794,7 @@ bool backdrops_watch(backdrop_watch_fn fn)
     if (!game.backdrop || nbd == MAX_WATCH) return false;
     bd_watchers[nbd++] = fn;
     if (!bd_hooked) bd_hooked = hook_add(game.backdrop, on_backdrop, NULL);
+    if (bd_hooked && game.insets && !ins_hooked) ins_hooked = hook_add(game.insets, on_insets, NULL);
     return bd_hooked;
 }
 
@@ -1727,8 +1856,14 @@ static void save_backdrop(uint64_t h, const uint16_t *px, int width, int rows, b
     fclose(f);
 }
 
-static void capture_backdrop(const backdrop_draw_t *d) { save_backdrop(d->hash, d->pixels, d->width, d->rows, false); }
+static void capture_backdrop(const backdrop_draw_t *d)
+{
+    save_backdrop(d->hash, d->pixels, d->width, d->rows, false);
+    for (int i = 0; i < d->ninsets; i++)
+        if (!d->inset[i].live) save_backdrop(d->inset[i].hash, d->inset[i].pixels, d->inset[i].w, d->inset[i].h, false);
+}
 static void capture_portrait(const portrait_draw_t *d) { save_backdrop(d->hash, d->pixels, d->w, d->h, false); }
+static void capture_cloud(const cloud_draw_t *d) { save_backdrop(d->pic.hash, d->pic.pixels, d->pic.width, d->pic.rows, false); }
 static void capture_bgframe(const bgframe_draw_t *d)
 {
     for (int i = 0; i < d->npics; i++) save_backdrop(d->pic[i].hash, d->pic[i].pixels, d->pic[i].width, d->pic[i].rows, d->pic[i].tiled);
@@ -1757,6 +1892,7 @@ void sprites_debug_init(void)
     bgframes_watch(capture_bgframe);
     floors_watch(capture_floor);
     portraits_watch(capture_portrait);
+    clouds_watch(capture_cloud);
 }
 
 // A palette block on the disk: 256 bytes on a 256-byte boundary, colour 0
