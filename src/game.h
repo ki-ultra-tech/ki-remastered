@@ -5,6 +5,22 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// How a game's stage videos are made (sprites.c)
+enum { BGVIDEO_NONE, BGVIDEO_BLOCKS, BGVIDEO_RUNS };
+
+// Stage life (life.h): what one of the game's stages gets with it on.
+enum { LIFE_NONE, LIFE_SNOW, LIFE_RAIN, LIFE_EMBERS, LIFE_DUST, LIFE_ASH, LIFE_SPARKS, LIFE_PETALS, LIFE_FIREFLIES };
+typedef struct {
+    int stage;                  // the game's number for it (profile stage)
+    struct { int kind, amount; } p[2];  // up to two kinds of particles, amount 1-100
+    int wind;                   // the air's drift across, picture pixels a second (-: leftwards)
+    uint32_t mist;              // the colour of its haze and mist, 0xRRGGBB
+    int haze, ground_mist;      // how thick, 0-100: haze round the far ground, mist on the floor
+    int horizon;                // the picture row where the far ground meets the sky
+    bool heat, storm;           // heat shimmer over the ground; lightning in the sky
+    int fog;                    // 0-100: a bank of mist high over the stage, above the fighters' heads
+} stage_life_t;
+
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
     const char *rom;            // boot ROM file name
@@ -83,6 +99,114 @@ typedef struct {
     int power_full;
     const char *power_name;
     uint32_t vars, vars_len;    // range of game variables for netplay's quick check
+    // The sprite blitter (sprites.c): the code address the game jumps to to
+    // draw one compressed sprite, its first instruction (checked before
+    // hooking it), and where the 128-colour palette it draws with is copied
+    // before each draw (an offset into ram2). blit_dest: what says which
+    // framebuffer it draws into, a pointer to it, or (!blit_dest_ptr) a byte
+    // whose bit 0 picks the one at 0x58000. blit 0 = not known.
+    uint32_t blit, blit_op, blit_palette, blit_dest;
+    // Glow sprites' colours (sprites.c): a word list of 32-colour tables,
+    // and the bytes that pick one and how far back in it to start.
+    uint32_t glow_tables, glow_select;
+    bool blit_dest_ptr;
+    // The backdrop blitter (sprites.c): copies rows of a wide 15-bit picture
+    // to the screen, scrolled; backdrop_op is the instruction 16 bytes in.
+    uint32_t backdrop, backdrop_op;
+    // The decoder of the stages' background videos (sprites.c), which fills
+    // a whole framebuffer: its address, the instruction 16 bytes in, where it
+    // returns to, how the videos are made (BGVIDEO_*) and where the
+    // decoder's variables are (sprites.c says which). It is called with k0 =
+    // the framebuffer and k1 = the position: frame k1 / 8, and k1 % 8
+    // eighths of the way on.
+    uint32_t bgvideo, bgvideo_op, bgvideo_ret, bgvideo_vars[3];
+    int bgvideo_format;
+    // The movie decoders (sprites.c): a frame straight into a framebuffer,
+    // in 16x16 blocks, two movies at once; the instruction 16 bytes in, the
+    // routine that ends a frame and where each calls it from.
+    uint32_t movie[2], movie_op[2], movie_done, movie_back[2];
+    // The routine that adds a 15-bit picture to the framebuffer, brightening
+    // it (the Rare logo over the movies; sprites.c): its address, the
+    // instruction 16 bytes in, and where the framebuffer's address is.
+    uint32_t addpic, addpic_op, addpic_fb;
+    // The routine that copies a whole picture into the framebuffer (the
+    // intros' clouds; sprites.c): its address, the instruction 16 bytes in,
+    // the picture, and its variables (sprites.c says which).
+    uint32_t piccopy, piccopy_op, piccopy_src, piccopy_vars[3];
+    // The routine that draws a whole picture from a run-length code (the
+    // title screen; sprites.c): its address, the instruction 16 bytes in,
+    // and the byte that sends it to the second framebuffer when not 0 (0:
+    // the routine never does).
+    uint32_t rlepic, rlepic_op, rlepic_flip;
+    // The routine that copies one of the whole pictures decoded into RAM
+    // earlier into the framebuffer (the high scores' background; sprites.c):
+    // its address, the instruction 16 bytes in, where the pictures are, and
+    // the framebuffer's address.
+    uint32_t picbank, picbank_op, picbank_src, picbank_fb;
+    // The routine that copies a whole screen from v0 to v1 (KI2's still
+    // screens, kept in RAM; sprites.c): its address and the instruction 16
+    // bytes in.
+    uint32_t screencopy, screencopy_op;
+    // The routine called once a picture has been drawn into a fixed place
+    // (KI2's bios' box; sprites.c): its address, the instruction 16 bytes in,
+    // where it's called from then, and the place: x, y, width, rows.
+    uint32_t framepic, framepic_op, framepic_back;
+    int framepic_rect[4];
+    // The routine that draws a picture at twice its size over the whole
+    // framebuffer (KI2's animations behind its logo; sprites.c): its address,
+    // the instruction 16 bytes in and where the palette is.
+    uint32_t halfpic, halfpic_op, halfpic_pal;
+    // The routine that draws a letter of text into the framebuffer, blending
+    // its edges (the attract mode's bios; sprites.c): its address, the
+    // instruction 16 bytes in, and its variables (sprites.c says which).
+    uint32_t glyph, glyph_op, glyph_vars[11];
+    // Routines that darken a rectangle of the framebuffer through a table
+    // (a0 .. a1 - 1 across, a2 .. a3 - 1 down: the bios' panel), and that
+    // copy a picture smaller (a0 = where in piccopy_src, a1 x a2 of it, by
+    // 65536 / t3, to t2): their addresses and the instructions 16 bytes in.
+    uint32_t darken, darken_op, shrink, shrink_op;
+    // A routine called once a frame, after the framebuffer may have been
+    // copied whole from a saved picture in code that can't be hooked (the
+    // bios' clouds): its address and the instruction 16 bytes in, and the
+    // picture.
+    uint32_t piccheck, piccheck_op, piccheck_src;
+    // a stage drawn in layers (sprites.c): a sky, a scrolling picture of
+    // walls with a rim the sky shows over; KI1's canyon and the like
+    uint32_t layers, layers_op, layers_sky, layers_ret, layers_vars[2];
+    // The routines that draw the floor a polygon at a time (sprites.c):
+    // filled with a texture tiled over the ground in perspective (floor;
+    // floor_op is the instruction 16 bytes in) or with a colour
+    // (floor_flat), where both return to, and their variables (sprites.c
+    // says which).
+    uint32_t floor, floor_op, floor_flat, floor_ret, floor_vars[3];
+    // Or the routines that fill the floor's shaded triangles half a triangle
+    // at a time (sprites.c), rightwards (shade) and leftwards (shade_rev);
+    // shade_op is the instruction both have 0x98 bytes in.
+    uint32_t shade, shade_rev, shade_op;
+    // Or with a texture, half a triangle at a time (sprites.c), the same two
+    // ways (tex, tex_rev); tex_op is the instruction both have 16 bytes in.
+    uint32_t tex, tex_rev, tex_op;
+    // The scoreboard's rows at the top of the picture: the effects (fx.h)
+    // take no glow from what is drawn only there.
+    int hud_rows;
+    // Stage life (life.h): the stage being fought on (a byte holding the
+    // game's number for it, set for every fight, one- or two-player) and the
+    // camera's position across (a word, 24.8 picture pixels), and what each
+    // stage gets; stages not listed get nothing. stage_alt: a byte that, when
+    // set, says stage stage_alt_of is drawn as stage stage_alt_is instead
+    // (KI1 loads its lava ring as stage 5, the canyon, with a flag).
+    // camera_reversed: the word shrinks as the view moves right (KI1).
+    // fighter_x, _y, _air: offsets in a fighter's block (fighter_p1) of
+    // where its feet are on the picture (16-bit, whole pixels across and
+    // down) and how high it is off the floor (32-bit, 8.8; 0 on it), for
+    // the dust (snow, splash) it kicks up landing; 0 = not known.
+    uint32_t stage, camera_x;
+    bool camera_reversed;
+    uint32_t fighter_x, fighter_y, fighter_air;
+    uint32_t stage_alt;
+    int stage_alt_of, stage_alt_is;
+    const stage_life_t *stage_life;
+    int stage_life_n;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

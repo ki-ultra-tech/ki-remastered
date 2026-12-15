@@ -3,6 +3,7 @@
 #include "mem.h"
 #include "cpu.h"
 #include "game.h"
+#include "hd.h"
 #include "ide.h"
 #include "sound.h"
 #include <stdio.h>
@@ -26,7 +27,12 @@ static const uint16_t *selected_buffer(void)
 static uint16_t shown[320 * 240];
 static bool shown_valid;
 
-void video_vblank(void) { memcpy(shown, selected_buffer(), sizeof shown); shown_valid = true; }
+void video_vblank(void)
+{
+    memcpy(shown, selected_buffer(), sizeof shown);
+    shown_valid = true;
+    hd_vblank((hw.vram_control & 4) != 0);      // only reads
+}
 void video_invalidate(void) { shown_valid = false; }
 
 const uint16_t *video_base(void)

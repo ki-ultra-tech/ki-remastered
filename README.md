@@ -73,7 +73,7 @@ The remaster is being built in draft pull requests:
 
 | Area | What | Status |
 |---|---|---|
-| HD art | Sprites, backgrounds, floors and shadows, extracted from your disk image, upscaled by an AI model on your GPU and redrawn at the screen's resolution | Working and experimental: [#3](https://github.com/x2c/KI-Remastered/pull/3) |
+| HD art | Sprites, backgrounds, floors and shadows, extracted from your disk image, upscaled by an AI model on your GPU and redrawn at the screen's resolution | Working and experimental, attract mode included: [docs/hd-art.md](docs/hd-art.md) |
 | Renderer hooks | Read-only hooks that show the renderer what each frame draws, and a translator test | [#2](https://github.com/x2c/KI-Remastered/pull/2) |
 | Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3, for anyone without an art pack | [#1](https://github.com/x2c/KI-Remastered/pull/1) |
 | Documentation | A page for every feature, and the house rules for contributors | [#5](https://github.com/x2c/KI-Remastered/pull/5) |
@@ -335,7 +335,8 @@ a problem.
 
 **Graphics:** fullscreen (borderless, or exclusive at a chosen display
 mode), window size, scaling (fit 4:3, integer, stretch), shader, shader
-parameters, frame pacing and the performance overlay.
+parameters, glow and soft shadows, stage life, frame pacing and the
+performance overlay.
 
 **Controls:** rebind both players' keys, the gamepad buttons and all hotkeys
 (select one, press the new key or button; Backspace unbinds). Also there:
@@ -440,6 +441,95 @@ the heaviest preset: it needs OpenGL 3.3 and a reasonably recent GPU. From
 shaders-lola` regenerates it.
 
 Without OpenGL the game falls back to plain SDL drawing (sharp or smooth).
+
+### HD sprites (experimental)
+
+The fighters, their effects, the scoreboard and the stage backgrounds can
+be drawn from upscaled art at your display's full resolution, 4K included.
+The art is made on your PC from your own game files, and stays there:
+nothing of the game is downloaded or shipped. You need Python 3 with numpy
+and Pillow, and for real detail an AI upscaler,
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases) (the
+`realesrgan-ncnn-vulkan` program for your system; it runs on the GPU).
+
+    ultracombo --game ki1 --extract-sprites sprites-ki1
+    python3 tools/upscale.py sprites-ki1 hd/ki1 --upscaler PATH/realesrgan-ncnn-vulkan
+
+The upscaler can also run model files from
+[OpenModelDB](https://openmodeldb.info) with PyTorch (`pip install torch
+spandrel`, the engine chaiNNer uses). Its 4x-UltraSharp gives the
+backgrounds more texture and keeps the scoreboard's digits readable, and
+4x-UltraSharp V2 keeps the most of the fighters' detail (faces, armour,
+muscles) with clean edges, so they can be mixed:
+
+    python3 tools/upscale.py sprites-ki1 hd/ki1 --model PATH/4x-UltraSharpV2.safetensors \
+        --backdrop-model PATH/4x-UltraSharp.pth --text-model PATH/4x-UltraSharp.pth
+
+UltraSharp V2 is slow, though: about half a second a sprite on a recent
+Mac, a few hours a game. Real-ESRGAN's anime model (the default with
+`--upscaler`) takes minutes and draws the fighters clean but smoother.
+`--blend-model` runs a second model on the same sprites and mixes the two
+(`--blend 0.5`: half each); 4x-PixelPerfectV4 mixed half and half with
+UltraSharp V2 keeps V2's detail and evens out its blotches.
+
+To remake part of a pack with another model, delete those PNGs and run it
+again.
+
+The pack goes in `hd/ki1` or `hd/ki2` beside the program (in the data
+folder), and `hd_sprites = yes` in the `[video]` section turns it on. Each
+sprite keeps the game's colours as they change (fades, flashes, costumes).
+
+Most stages play their background from a video made of a few pictures of
+the stage, and Killer Instinct 2's other stages have a floor of textured
+tiles. Neither can be found on the disk beforehand: the first time you see
+a stage, its pictures and textures are saved in the pack's `todo` folder,
+and running the upscaler again adds them (`--backgrounds-only` does just
+that, in a minute or so). A few stages' animated skies are drawn as before.
+The shaded floors of Killer Instinct's other stages become smooth gradients.
+
+The attract mode's pictures are saved there the same way the first time
+they play: the title screens, the legal and warning screens, the intro and
+biography movies, the high-score backgrounds, and in Killer Instinct 2 the
+biographies' animated boxes and the animations behind its logo. Let the
+attract mode run through once (about nine minutes each), then run
+`--backgrounds-only` with the backdrop model; there are about 2,500 for
+Killer Instinct 2, an hour or more with 4x-UltraSharp. Killer Instinct 2's
+biography text and high-score names, and fades between screens, are drawn
+as before.
+
+Shadows cast on those are redrawn with smooth edges, see-through sprites
+are drawn half over what is under them, and glowing ones (fire, sparks,
+Cinder) are added to it, in the colours the game picks for them, all as
+the game does. Anything whose art hasn't loaded yet shows the original
+until it has. It doesn't apply while a shader preset is on.
+`--only-captured` with `--capture DIR` (folders recorded with
+`KI2_SPRITES=DIR`) limits the pack to the characters seen in a recording,
+for a quick test.
+See [docs/hd-art.md](docs/hd-art.md).
+
+### Glow and soft shadows
+
+Two options in Menu → Graphics, both off by default (the arcade's look):
+
+- **Glow** (`glow = subtle` or `strong` in `[video]`): a soft bloom round
+  fireballs, Cinder's flames, Glacius's ice, hit sparks and the stages'
+  lamps and fires.
+- **Soft shadows** (`soft_shadows = yes`): the fighters' shadows with soft
+  edges.
+
+They work with or without HD sprites, but not while a shader preset is on.
+See [docs/glow-and-soft-shadows.md](docs/glow-and-soft-shadows.md).
+
+### Stage life
+
+**Stage life** in Menu → Graphics (`stage_life = subtle` or `strong` in
+`[video]`, off by default) gives each stage weather and air in a fight:
+snow, rain, embers, dust, ash, sparks, petals or fireflies, haze on the
+horizon and mist on the floor, heat shimmer and lightning on some. They
+are drawn in layers in front of and behind the fighters that move with the
+camera as far as their depth says, so the near snow streams past while the
+far haze hangs back. It works with or without HD sprites, but not while a
+shader preset is on. See [docs/stage-life.md](docs/stage-life.md).
 
 ## Training mode
 

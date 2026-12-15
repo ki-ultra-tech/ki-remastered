@@ -1,0 +1,83 @@
+# HD art
+
+The games' art drawn again from upscaled pictures at the display's full
+resolution, 4K included: the fighters and their effects, the scoreboard,
+the stage backgrounds and floors, the shadows on them, and the attract
+mode's movies, title and still screens. Off by default.
+
+The art pack is made on the player's PC from their own game files, with an
+upscaler they supply, and stays there. Nothing of the games is downloaded,
+committed or shipped.
+
+## Using it
+
+1. Extract every sprite and backdrop from the disk image:
+   `ultracombo --game ki1 --extract-sprites sprites-ki1`
+2. Upscale them into a pack: `python3 tools/upscale.py sprites-ki1 hd/ki1`
+   with an upscaler (`--upscaler` for Real-ESRGAN, or `--model` for an
+   OpenModelDB model run with PyTorch). README.md,
+   [HD sprites](../README.md#hd-sprites-experimental), has the commands and
+   the models that suit each kind of art.
+3. Turn it on: `hd_sprites = yes` in `[video]` (`video.hd_sprites`, or
+   `--set video.hd_sprites=yes` for one session). The pack is read from
+   `hd/ki1` or `hd/ki2` in the data folder.
+4. Play once through what you want in HD, then run `upscale.py` again with
+   `--backgrounds-only`. Stage videos, floor textures and the attract
+   mode's pictures can't be found on the disk beforehand: the program saves
+   each one to the pack's `todo` folder the first time it's shown.
+
+Anything whose art isn't in the pack, or hasn't loaded yet, is drawn as
+before. Movies load their next frames ahead; the order of frames is learnt
+as they play and kept in the pack (`movies.txt`), so they are sharper from
+the second time on.
+
+## How it works
+
+The emulation is untouched. Read-only hooks (`hooks.h`) on the games'
+drawing routines record what each frame draws into its framebuffer:
+
+- the sprite blitter: every sprite, with its palette, position, scale and
+  drawing mode;
+- the backdrop blitter, the stage-video decoder, and the floor's textured,
+  flat and shaded polygons;
+- the routines that draw whole pictures: movies, the title screen's
+  run-length pictures, still screens, the high scores' background, the
+  pictures added over movies (the Rare logo) and the bios' letters.
+
+When the picture is taken at vblank, the list for the buffer shown goes
+with it. At presentation, each item that has art is taken out of the
+picture (each pixel back to what was under it) and drawn again from the
+pack at full resolution, in the game's order, so what the game drew over it
+still covers it. The palette at the time of the draw recolours the art, so
+fades, flashes and costumes still show.
+
+| Area | Files |
+|---|---|
+| Watching the drawing routines, their formats, extraction | `src/sprites.c`, `src/sprites.h` |
+| The routines' addresses, per game | `src/game.h`, `src/game_ki1.c`, `src/game_ki2.c` |
+| Draw lists, erasing, backdrops, stills, the `todo` folder | `src/hd.c`, `src/hd.h` |
+| Loading art on a worker thread and drawing it with OpenGL | `src/hd_gl.c` |
+| Making a pack | `tools/upscale.py`, `tools/sprites.py` |
+| Setting | `src/config.c` (`video.hd_sprites`), `src/main.c` |
+
+## Limits
+
+- Not while a libretro shader preset is on.
+- Killer Instinct: the logo flying in after the first demo fight is drawn
+  by the game's own 3D renderer and stays as before. On the lava stage,
+  the haze behind the bridge and shadows over the bridge's planks stay as
+  before. So do the health bars.
+- Killer Instinct 2: the biographies' text, the high-score names and fades
+  between screens are drawn as before. Its attract-mode pictures need a
+  long upscaling run (about 2,500).
+- Upscalers can invent texture or bend fine lettering; remake a picture
+  with another model by deleting its PNG and running `upscale.py` again.
+
+## Testing
+
+- `tools/regress.sh` with HD on gives the same hash as with it off.
+- Headless: `KI2_HD=PACK` draws from a pack anywhere, `KI2_HD_SHOT=F1,F2,...`
+  writes `hd_<F>.png` at 3840x2160, `KI2_HD_WAIT=1` loads all art at once,
+  `KI2_HD_STATS=1` prints how much was drawn in HD.
+- Packs, extracted sprites and HD screenshots are the games' art: never
+  commit them.

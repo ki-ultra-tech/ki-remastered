@@ -2,6 +2,23 @@
 // L1.4 code and were found by diffing deterministic runs.
 #include "game.h"
 
+// Stage life (life.h), by the game's stage number: what each looks like
+// it would have in the air. Rows were picked from fight frames.
+static const stage_life_t ki2_life[] = {
+    // stage particles                                      wind  mist      haze  ground  horizon  heat   storm  fog
+    {   0, { { LIFE_DUST, 50 } },                             3, 0x9c7450,  20,  35, 150, false, false,  0 }, // the castle's hall, by the fire
+    {   1, { { LIFE_RAIN, 80 } },                           -20, 0x7b9384,  35,  40, 130, false, true,   0 }, // the jungle swamp
+    {   3, { { LIFE_SNOW, 90 } },                            18, 0xe4ecf8,  35,  30, 140, false, false,  0 }, // the wreck in the snow
+    {   4, { { LIFE_FIREFLIES, 50 }, { LIFE_DUST, 40 } },     3, 0x6c9360,  30,  35, 140, false, false,  0 }, // the wreck in the jungle
+    {   5, { { LIFE_PETALS, 50 } },                          14, 0xe8f0f4,  35,  30, 150, false, false,  0 }, // the waterfall
+    {   6, { { LIFE_DUST, 50 } },                             2, 0x7b6348,  20,  40, 150, false, false,  0 }, // the dungeon
+    {   7, { { LIFE_EMBERS, 80 }, { LIFE_ASH, 50 } },        10, 0xcc543c,  30,  20, 130, false, false,  0 }, // the burning city
+    {   8, { { LIFE_SNOW, 25 } },                            22, 0xe8eef8,  40,   0, 130, false, false,  0 }, // the temple's roof
+    {  11, { { LIFE_EMBERS, 60 }, { LIFE_ASH, 25 } },         6, 0xfc6c3c,  30,  25, 150, true,  false,  0 }, // the stones at sunset
+    {  12, { { LIFE_RAIN, 100 } },                          -40, 0x636c84,  30,  30, 140, false, true,   0 }, // the ship in a storm
+    {  15, { { LIFE_SPARKS, 50 }, { LIFE_DUST, 30 } },        0, 0x6c6084,  25,  25, 140, false, false,  0 }, // the laboratory
+};
+
 const game_t game_ki2 = {
     .id = "ki2",
     .title = "Killer Instinct 2",
@@ -41,6 +58,28 @@ const game_t game_ki2 = {
     .sound_mute = { 0x7ff3d4, 0x7f5710 }, .combo_call_at = 136, .announcer_level = 1250,
     .combo_sounds = { [10] = 0x14ea, [11] = 0x14ee },
     .vars = 0x7f0000, .vars_len = 0x10000,
+    // found by recording which code wrote each pixel of a fight frame (v1.4)
+    .blit = 0x88017bc8, .blit_op = 0x0003cc02, .blit_palette = 0x90000,
+    .glow_tables = 0x88030dcc, .glow_select = 0x887f56bc,
+    .blit_dest = 0x37d18, .blit_dest_ptr = true,
+    .backdrop = 0x8801e8f8, .backdrop_op = 0x04a1000d,
+    .bgvideo = 0x8802d4c0, .bgvideo_op = 0x241b0310, .bgvideo_ret = 0x880151d0,
+    .bgvideo_vars = { 0x88618000, 0x887ff5c0, 0x8803d170 }, .bgvideo_format = BGVIDEO_RUNS,
+    .floor = 0x8801dda4, .floor_op = 0x24845000, .floor_flat = 0x8801dfc4, .floor_ret = 0x8801cfb4,
+    .floor_vars = { 0x887d5000, 0x887feb38, 121 },
+    .movie = { 0x8802dff0, 0x8802e19c }, .movie_op = { 0x1840002a, 0x1840002c },
+    .movie_done = 0x8802ef44, .movie_back = { 0x8802e0a4, 0x8802e258 },
+    .rlepic = 0x8801501c, .rlepic_op = 0x00000000,
+    .screencopy = 0x8802bdfc, .screencopy_op = 0x24420020,
+    .framepic = 0x88027678, .framepic_op = 0x8c427d18, .framepic_back = 0x88027440,
+    .framepic_rect = { 23, 28, 160, 120 },
+    .halfpic = 0x8802c5f8, .halfpic_op = 0x00043080, .halfpic_pal = 0x88090000,
+    .hud_rows = 32,                     // the clock glows: rows 0-31
+    // found by comparing fights on each stage, and walking; the stage is
+    // the one the game picks for every fight, one- or two-player
+    .stage = 0x7f5706, .camera_x = 0x7f5680,
+    .fighter_x = 0x6a, .fighter_y = 0x6e, .fighter_air = 0x0c,   // as KI1's, checked by jumping and walking
+    .stage_life = ki2_life, .stage_life_n = sizeof ki2_life / sizeof ki2_life[0],
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
     // +4 is set once the adjustments were edited

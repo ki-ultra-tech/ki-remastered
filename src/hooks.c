@@ -19,6 +19,7 @@ static int nhooks;
 static struct { uint32_t pc; uint64_t n; } *calls;
 static int ncalls;
 static const char *calls_path;
+static uint64_t calls_from = UINT64_MAX;   // frame of the first call counted (after --load, not 0)
 
 static void update_on(void) { rec_hooks_on = nhooks > 0 || calls; }
 
@@ -35,6 +36,7 @@ void hook_clear(void) { nhooks = 0; update_on(); }
 
 static void count_call(uint32_t pc)
 {
+    if (calls_from == UINT64_MAX) calls_from = machine_frame();
     uint32_t i = (pc >> 2) * 2654435761u >> 16;
     while (calls[i].n && calls[i].pc != pc) i = (i + 1) & (CALL_SLOTS - 1);
     if (!calls[i].n) {
@@ -66,9 +68,20 @@ bool hook_peek(uint32_t va, void *out, size_t n)
 /* Debugging aids                                                   */
 /* ---------------------------------------------------------------- */
 
+static bool log_all_regs;   // KI2_HOOK_REGS: the games' blitters take arguments in any register
+
 static void log_hook(uint32_t pc, bool link, const cpu_t *c, void *user)
 {
     (void)user;
+    if (log_all_regs) {
+        static const char *rn[32] = {
+            "zero","at","v0","v1","a0","a1","a2","a3","t0","t1","t2","t3","t4","t5","t6","t7",
+            "s0","s1","s2","s3","s4","s5","s6","s7","t8","t9","k0","k1","gp","sp","fp","ra" };
+        fprintf(stderr, "hook %llu %08x %s", (unsigned long long)machine_frame(), pc, link ? "call" : "jump");
+        for (int i = 1; i < 32; i++) fprintf(stderr, " %s=%08x", rn[i], (uint32_t)c->r[i]);
+        fputc('\n', stderr);
+        return;
+    }
     fprintf(stderr, "hook %llu %08x %s a0=%08x a1=%08x a2=%08x a3=%08x ra=%08x sp=%08x\n",
             (unsigned long long)machine_frame(), pc, link ? "call" : "jump",
             (uint32_t)c->r[4], (uint32_t)c->r[5], (uint32_t)c->r[6], (uint32_t)c->r[7],
@@ -90,7 +103,7 @@ static void write_calls(void)
     for (int i = 0; i < CALL_SLOTS; i++)
         if (calls[i].n) { list[n][0] = calls[i].pc; list[n][1] = calls[i].n; n++; }
     qsort(list, (size_t)n, sizeof *list, by_count);
-    uint64_t frames = machine_frame() ? machine_frame() : 1;
+    uint64_t frames = calls_from < machine_frame() ? machine_frame() - calls_from : 1;
     fprintf(f, "# target calls calls/frame (%llu frames)\n", (unsigned long long)frames);
     for (int i = 0; i < n; i++)
         fprintf(f, "%08x %llu %.1f\n", (uint32_t)list[i][0], (unsigned long long)list[i][1], (double)list[i][1] / (double)frames);
@@ -101,6 +114,7 @@ static void write_calls(void)
 void hook_debug_init(void)
 {
     const char *l = getenv("KI2_HOOK_LOG");
+    log_all_regs = getenv("KI2_HOOK_REGS") != NULL;
     while (l && *l) {
         char *end;
         uint32_t pc = (uint32_t)strtoul(l, &end, 16);

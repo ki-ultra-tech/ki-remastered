@@ -23,3 +23,6 @@ ki1.ini
 *.log
 /cache/
 /saves/
+__pycache__/
+/hd/
+*.pal
