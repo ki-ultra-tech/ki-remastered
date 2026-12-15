@@ -6,6 +6,7 @@
 // function of those inputs (needed for netplay later).
 #include "config.h"
 #include "controller_labels.h"
+#include "fx.h"
 #include "ide.h"
 #include "machine.h"
 #include "mem.h"
@@ -235,6 +236,7 @@ static void present(const char *status)
     draw_perf(ov);
     draw_menu(ov);
     osd_draw(ov, status);           // after the menu: messages show over it too
+    video_hd_frame();
     video_present(px, ov, cfg.filter, cfg.scale_mode);
 }
 
@@ -682,7 +684,7 @@ static int versions_there(void)
 
 enum { M_RESUME, M_SAVE, M_LOAD, M_SLOT, M_GRAPHICS, M_CONTROLS, M_GAME, M_PRACTICE, M_NETPLAY, M_RESET, M_CHANGE, M_QUIT, M_COUNT };
 // Graphics
-enum { G_FULLSCREEN, G_MODE, G_WINDOW, G_SCALE, G_SHADER, G_PARAMS, G_PACING, G_PERF, G_BACK, G_COUNT };
+enum { G_FULLSCREEN, G_MODE, G_WINDOW, G_SCALE, G_SHADER, G_PARAMS, G_GLOW, G_SHADOWS, G_PACING, G_PERF, G_BACK, G_COUNT };
 // Controls
 enum { C_P1PAD, C_P2PAD, C_P1, C_P2, C_PAD, C_HOTKEYS, C_PADHOT, C_SOCD, C_RUMBLE, C_DEADZONE, C_P1LABELS, C_P2LABELS, C_BACK, C_COUNT };
 // Game & system
@@ -856,6 +858,9 @@ static void draw_menu(uint32_t *out)
         shader_label(shader_index(), lbl, sizeof lbl);
         snprintf(b[G_SHADER], 72, "Shader\t< %s >", lbl);
         snprintf(b[G_PARAMS], 72, shader_param_count() ? "Shader parameters...\t%d" : "Shader parameters\t(none)", shader_param_count());
+        static const char *const effect_names[] = { "Off", "Subtle", "Strong" };
+        snprintf(b[G_GLOW], 72, "Glow\t< %s >", effect_names[cfg.glow]);
+        snprintf(b[G_SHADOWS], 72, "Soft shadows\t%s", onoff[cfg.soft_shadows]);
         snprintf(b[G_PACING], 72, "Frame pacing\t< %s%s >", pacing_names[cfg.pacing],
                  cfg.pacing == PACING_AUDIO ? "" : vsync_broken ? ": not working" :
                  cfg.pacing == PACING_AUTO ? (vsync ? ": vsync" : ": audio") : "");
@@ -1103,6 +1108,9 @@ static void menu_change(int dir)
             break;
         }
         case G_PARAMS: if (!dir && shader_param_count()) go(PG_PARAMS, 0); return;
+        // the effects start watching the game's draws when first chosen
+        case G_GLOW: cycle(&cfg.glow, 3, d); fx_init(); break;
+        case G_SHADOWS: cfg.soft_shadows = !cfg.soft_shadows; fx_init(); break;
         case G_PACING: cycle(&cfg.pacing, 3, d); vsync_broken = false; choose_pacing(); break;   // a choice: try vsync again
         case G_PERF: cfg.perf_overlay = !cfg.perf_overlay; break;
         case G_BACK: if (!dir) go(PG_MAIN, M_GRAPHICS); return;

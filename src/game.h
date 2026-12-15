@@ -5,6 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// How a game's stage videos are made (sprites.c)
+enum { BGVIDEO_NONE, BGVIDEO_BLOCKS, BGVIDEO_RUNS };
+
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
     const char *rom;            // boot ROM file name
@@ -65,6 +68,73 @@ typedef struct {
     int power_full;
     const char *power_name;
     uint32_t vars, vars_len;    // range of game variables for netplay's quick check
+    // The sprite blitter (sprites.c): the code address the game jumps to to
+    // draw one compressed sprite, its first instruction (checked before
+    // hooking it), and where the 128-colour palette it draws with is copied
+    // before each draw (an offset into ram2). blit_dest: what says which
+    // framebuffer it draws into, a pointer to it, or (!blit_dest_ptr) a byte
+    // whose bit 0 picks the one at 0x58000. blit 0 = not known.
+    uint32_t blit, blit_op, blit_palette, blit_dest;
+    // Glow sprites' colours (sprites.c): a word list of 32-colour tables,
+    // and the bytes that pick one and how far back in it to start.
+    uint32_t glow_tables, glow_select;
+    bool blit_dest_ptr;
+    // The backdrop blitter (sprites.c): copies rows of a wide 15-bit picture
+    // to the screen, scrolled; backdrop_op is the instruction 16 bytes in.
+    uint32_t backdrop, backdrop_op;
+    // The decoder of the stages' background videos (sprites.c), which fills
+    // a whole framebuffer: its address, the instruction 16 bytes in, where it
+    // returns to, how the videos are made (BGVIDEO_*) and where the
+    // decoder's variables are (sprites.c says which). It is called with k0 =
+    // the framebuffer and k1 = the position: frame k1 / 8, and k1 % 8
+    // eighths of the way on.
+    uint32_t bgvideo, bgvideo_op, bgvideo_ret, bgvideo_vars[3];
+    int bgvideo_format;
+    // The movie decoders (sprites.c): a frame straight into a framebuffer,
+    // in 16x16 blocks, two movies at once; the instruction 16 bytes in, the
+    // routine that ends a frame and where each calls it from.
+    uint32_t movie[2], movie_op[2], movie_done, movie_back[2];
+    // The routine that adds a 15-bit picture to the framebuffer, brightening
+    // it (the Rare logo over the movies; sprites.c): its address, the
+    // instruction 16 bytes in, and where the framebuffer's address is.
+    uint32_t addpic, addpic_op, addpic_fb;
+    // The routine that copies a whole picture into the framebuffer (the
+    // intros' clouds; sprites.c): its address, the instruction 16 bytes in,
+    // the picture, and its variables (sprites.c says which).
+    uint32_t piccopy, piccopy_op, piccopy_src, piccopy_vars[3];
+    // The routine that draws a letter of text into the framebuffer, blending
+    // its edges (the attract mode's bios; sprites.c): its address, the
+    // instruction 16 bytes in, and its variables (sprites.c says which).
+    uint32_t glyph, glyph_op, glyph_vars[11];
+    // Routines that darken a rectangle of the framebuffer through a table
+    // (a0 .. a1 - 1 across, a2 .. a3 - 1 down: the bios' panel), and that
+    // copy a picture smaller (a0 = where in piccopy_src, a1 x a2 of it, by
+    // 65536 / t3, to t2): their addresses and the instructions 16 bytes in.
+    uint32_t darken, darken_op, shrink, shrink_op;
+    // A routine called once a frame, after the framebuffer may have been
+    // copied whole from a saved picture in code that can't be hooked (the
+    // bios' clouds): its address and the instruction 16 bytes in, and the
+    // picture.
+    uint32_t piccheck, piccheck_op, piccheck_src;
+    // a stage drawn in layers (sprites.c): a sky, a scrolling picture of
+    // walls with a rim the sky shows over; KI1's canyon and the like
+    uint32_t layers, layers_op, layers_sky, layers_ret, layers_vars[2];
+    // The routines that draw the floor a polygon at a time (sprites.c):
+    // filled with a texture tiled over the ground in perspective (floor;
+    // floor_op is the instruction 16 bytes in) or with a colour
+    // (floor_flat), where both return to, and their variables (sprites.c
+    // says which).
+    uint32_t floor, floor_op, floor_flat, floor_ret, floor_vars[3];
+    // Or the routines that fill the floor's shaded triangles half a triangle
+    // at a time (sprites.c), rightwards (shade) and leftwards (shade_rev);
+    // shade_op is the instruction both have 0x98 bytes in.
+    uint32_t shade, shade_rev, shade_op;
+    // Or with a texture, half a triangle at a time (sprites.c), the same two
+    // ways (tex, tex_rev); tex_op is the instruction both have 16 bytes in.
+    uint32_t tex, tex_rev, tex_op;
+    // The scoreboard's rows at the top of the picture: the effects (fx.h)
+    // take no glow from what is drawn only there.
+    int hud_rows;
 
     // Operator adjustments on the disk: adj_len bytes at adj_data, the first
     // set once they were edited, with the game's checksum of them at adj_sum.

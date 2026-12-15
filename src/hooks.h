@@ -27,6 +27,7 @@ bool hook_peek(uint32_t va, void *out, size_t n);
 
 // Debugging aids for finding the routines to hook (main.c calls this):
 // KI2_HOOK_LOG=ADDR,ADDR,...  print each arrival: frame, address, a0-a3, ra, sp
+//                             (every register with KI2_HOOK_REGS=1)
 // KI2_CALLS=FILE              count calls per target, written to FILE at exit
 void hook_debug_init(void);
 

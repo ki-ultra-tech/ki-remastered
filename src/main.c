@@ -35,6 +35,10 @@
 #include "training.h"
 #include "launch.h"
 #include "picker.h"
+#include "sprites.h"
+#include "fx.h"
+#include "hd.h"
+#include "video.h"
 #include "version.h"
 
 #define CPU_HZ        100000000
@@ -533,6 +537,8 @@ static void usage(void)
         "  --settings PATH file for the game's settings and high scores (default: saves/)\n"
         "  --game-version V  which version to run (as in the menu, e.g. 1.4)\n"
         "  --write-raw PATH  write the disk image out as a raw file and exit\n"
+        "  --extract-sprites DIR  write every sprite and palette on the disk image to DIR\n"
+        "                  and exit (for building HD art; the files are the game's art)\n"
         "  --sound DIR     directory holding the 8 sound ROMs (%s...)\n"
         "  --headless N    run N frames without a window\n"
         "  --shot-every N  in headless mode, save a PPM every N frames\n"
@@ -586,7 +592,7 @@ bool machine_both_installed(void)
 static int option_values(const char *a, const char *next)
 {
     static const char *const one[] = {
-        "--rom", "--game-version", "--game", "--disk", "--settings", "--write-raw", "--sound", "--headless",
+        "--rom", "--game-version", "--game", "--disk", "--settings", "--write-raw", "--extract-sprites", "--sound", "--headless",
         "--data-dir", "--set",
         "--shot-every", "--script", "--trace-from", "--load", "--rewind-test", "--runahead", "--join",
         "--net-host", "--net-join", "--net-delay", "--net-fps", "--net-sim", NULL,
@@ -702,7 +708,8 @@ int main(int argc, char **argv)
             if (!strcmp(argv[i], "--game") && i + 1 < argc) want = argv[i + 1];
             if (!strcmp(argv[i], "--data-dir") && i + 1 < argc) set_data_dir(argv[i + 1]);
             if (!strcmp(argv[i], "--headless") || !strcmp(argv[i], "--recomp") || !strcmp(argv[i], "--dis") ||
-                !strcmp(argv[i], "--write-raw") || !strcmp(argv[i], "--test-shaders")) tool = true;
+                !strcmp(argv[i], "--write-raw") || !strcmp(argv[i], "--extract-sprites") ||
+                !strcmp(argv[i], "--test-shaders")) tool = true;
             if (argv[i][0] != '-' && !launch_path) launch_path = argv[i];
             i += option_values(argv[i], i + 1 < argc ? argv[i + 1] : NULL);
         }
@@ -748,7 +755,7 @@ int main(int argc, char **argv)
     const char *rom_path = *cfg.rom ? cfg.rom : NULL;       // NULL: the configured version
     const char *want_version = launch_version() ? launch_version() : cfg.version;   // a clone's zip: its version
     const char *disk_path = *cfg.disk ? cfg.disk : NULL;     // NULL: look for one
-    const char *settings_path = NULL, *write_raw = NULL;
+    const char *settings_path = NULL, *write_raw = NULL, *extract_dir = NULL;
     const char *sound_dir = *cfg.sound ? cfg.sound : ".";
     int headless = 0, shot_every = 0, dis_count = 0, trace_from = 0;
     int save_at = 0, rewind_test = 0, runahead = 0;
@@ -766,6 +773,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--disk") && i + 1 < argc) disk_path = argv[++i];
         else if (!strcmp(argv[i], "--settings") && i + 1 < argc) settings_path = argv[++i];
         else if (!strcmp(argv[i], "--write-raw") && i + 1 < argc) write_raw = argv[++i];
+        else if (!strcmp(argv[i], "--extract-sprites") && i + 1 < argc) extract_dir = argv[++i];
         else if (!strcmp(argv[i], "--sound") && i + 1 < argc) sound_dir = argv[++i];
         else if (!strcmp(argv[i], "--headless") && i + 1 < argc) headless = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot-every") && i + 1 < argc) shot_every = atoi(argv[++i]);
@@ -827,6 +835,11 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s %s\n", ok ? "wrote" : "could not write", write_raw);
         return ok ? 0 : 1;
     }
+    if (extract_dir) {                      // a tool: needs only the disk
+        int n = ide_open(disk_path, NULL, game.cyls, game.heads, game.secs, game.serial_offset) ? sprites_extract(extract_dir) : -1;
+        if (n >= 0) fprintf(stderr, "%d sprites written to %s\n", n, extract_dir);
+        return n > 0 ? 0 : 1;
+    }
     if (!load_file(rom_path, rom, ROM_SIZE)) {
         report(true, "%s can't start: the boot ROM %s was not found or is incomplete.\n\n%s", game.product, rom_path, files_help());
         return 1;
@@ -870,6 +883,14 @@ int main(int argc, char **argv)
     cpu_reset();
     rec_init();
     hook_debug_init();
+    sprites_debug_init();
+    if (getenv("KI2_HD")) hd_init(getenv("KI2_HD"));        // testing: a pack anywhere
+    else if (cfg.hd_sprites) {
+        char pack[4200];
+        snprintf(pack, sizeof pack, "%shd/%s", data_dir(), game.id);
+        if (!hd_init(pack)) fprintf(stderr, "hd: no HD sprites for %s\n", game.title);
+    }
+    fx_init();                              // glow and soft shadows, if chosen
     if (getenv("KI2_LOAD_MODULE")) {        // testing: a module built by hand
         char err[512];
         if (!rec_build_load_file(getenv("KI2_LOAD_MODULE"), err, sizeof err)) fprintf(stderr, "%s\n", err);
@@ -975,6 +996,17 @@ int main(int argc, char **argv)
             if (wav) {
                 int16_t buf[4096]; int n;
                 while ((n = sound_fetch(buf, 4096)) > 0) { fwrite(buf, 2, (size_t)n, wav); wav_samples += (uint32_t)n; }
+            }
+            if (getenv("KI2_HD_SHOT") && (hd_enabled() || fx_on())) {   // F1,F2,...: hd_<F>.png at 4K, frame_<F>.ppm
+                for (const char *q = getenv("KI2_HD_SHOT"); *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : q + strlen(q)) {
+                    if (atoi(q) != f) continue;
+                    char name[64];
+                    snprintf(name, sizeof name, "frame_%05d.ppm", f);
+                    save_ppm(name);
+                    snprintf(name, sizeof name, "hd_%05d.png", f);
+                    bool ok = video_open_offscreen() && (fx_on() ? fx_gl_shot(name, 3840, 2160) : hd_gl_shot(name, 3840, 2160));
+                    fprintf(stderr, "%s %s\n", ok ? "wrote" : "could not write", name);
+                }
             }
             if (shot_every && f % shot_every == 0) {
                 char name[64];

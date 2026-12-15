@@ -1,4 +1,4 @@
-// Minimal PNG writer (RGB, uncompressed deflate): no zlib needed.
+// Minimal PNG writer (RGB or RGBA, uncompressed deflate): no zlib needed.
 #include "png.h"
 #include <stdio.h>
 #include <string.h>
@@ -32,50 +32,82 @@ static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
     fwrite(h, 1, 4, f);
 }
 
+// The pixels go out a stored deflate block (64 KB) at a time, so any size
+// works without a buffer for the whole image.
+typedef struct {
+    FILE *f;
+    uint32_t crc, a, b;             // the chunk's CRC, the zlib stream's Adler-32
+    uint8_t blk[65535];
+    size_t n, left;                 // bytes in blk, raw bytes still to come
+} out_t;
+
+static void emit(out_t *o, const uint8_t *p, size_t n)
+{
+    o->crc = crc(o->crc, p, n);
+    fwrite(p, 1, n, o->f);
+}
+
+static void flush_block(out_t *o)
+{
+    uint8_t h[5] = { o->left == 0, o->n & 0xff, (uint8_t)(o->n >> 8), ~o->n & 0xff, (uint8_t)(~o->n >> 8) };
+    emit(o, h, 5);
+    emit(o, o->blk, o->n);
+    o->n = 0;
+}
+
+static void put(out_t *o, const uint8_t *p, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        o->a = (o->a + p[i]) % 65521; o->b = (o->b + o->a) % 65521;
+        o->blk[o->n++] = p[i];
+        o->left--;
+        if (o->n == sizeof o->blk || !o->left) flush_block(o);
+    }
+}
+
 static bool write(const char *path, const uint32_t *px, int w, int h, bool alpha)
 {
     const size_t bpp = alpha ? 4 : 3;
-    FILE *f = fopen(path, "wb");
-    if (!f) return false;
+    static out_t o;
+    if (!(o.f = fopen(path, "wb"))) return false;
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
-    fwrite(sig, 1, 8, f);
+    fwrite(sig, 1, 8, o.f);
     uint8_t ihdr[13];
     be32(ihdr, (uint32_t)w); be32(ihdr + 4, (uint32_t)h);
     ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2; ihdr[10] = ihdr[11] = ihdr[12] = 0;
-    chunk(f, "IHDR", ihdr, 13);
+    chunk(o.f, "IHDR", ihdr, 13);
 
     // raw scanlines (filter byte 0 + RGB or RGBA), wrapped in stored deflate blocks
     size_t raw_n = (size_t)h * (1 + bpp * (size_t)w);
-    size_t blocks = (raw_n + 65534) / 65535;
-    size_t z_n = 2 + raw_n + blocks * 5 + 4;
-    static uint8_t buf[2 + 640 * 480 * 4 + 64 * 5 + 4];
-    if (z_n > sizeof buf) { fclose(f); return false; }
-    uint8_t *raw = buf + sizeof buf - raw_n;     // build raw data at the end, then pack forward
-    uint8_t *r = raw;
+    size_t z_n = 2 + raw_n + (raw_n + 65534) / 65535 * 5 + 4;
+    uint8_t hd[8];
+    be32(hd, (uint32_t)z_n);
+    memcpy(hd + 4, "IDAT", 4);
+    fwrite(hd, 1, 8, o.f);
+    o.crc = crc(0, hd + 4, 4);
+    o.a = 1; o.b = 0; o.n = 0; o.left = raw_n;
+    static const uint8_t zh[2] = { 0x78, 0x01 };
+    emit(&o, zh, 2);
+    uint8_t row[1 + 4 * 4096];
     for (int y = 0; y < h; y++) {
+        uint8_t *r = row;
         *r++ = 0;
         for (int x = 0; x < w; x++) {
-            uint32_t p = px[y * w + x];
+            uint32_t p = px[(size_t)y * w + x];
             *r++ = p >> 16; *r++ = p >> 8; *r++ = p;
             if (alpha) *r++ = p >> 24;
+            if (r - row > (long)sizeof row - 4) { put(&o, row, (size_t)(r - row)); r = row; }
         }
+        put(&o, row, (size_t)(r - row));
     }
-    uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < raw_n; i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
-    uint8_t *z = buf;
-    *z++ = 0x78; *z++ = 0x01;
-    for (size_t off = 0; off < raw_n; off += 65535) {
-        size_t n = raw_n - off < 65535 ? raw_n - off : 65535;
-        *z++ = off + n == raw_n;
-        *z++ = n & 0xff; *z++ = n >> 8; *z++ = ~n & 0xff; *z++ = (~n >> 8) & 0xff;
-        memmove(z, raw + off, n);
-        z += n;
-    }
-    be32(z, (b << 16) | a); z += 4;
-    chunk(f, "IDAT", buf, (uint32_t)(z - buf));
-    chunk(f, "IEND", 0, 0);
-    bool ok = !ferror(f);
-    fclose(f);
+    uint8_t ad[4];
+    be32(ad, (o.b << 16) | o.a);
+    emit(&o, ad, 4);
+    be32(ad, o.crc);
+    fwrite(ad, 1, 4, o.f);
+    chunk(o.f, "IEND", 0, 0);
+    bool ok = !ferror(o.f);
+    fclose(o.f);
     return ok;
 }
 
