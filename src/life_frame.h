@@ -21,6 +21,7 @@ typedef struct {
     double t;                   // seconds, from the frame number
     float cam;                  // the camera across, picture pixels
     float flash;                // lightning, 0 .. 1
+    float dim;                  // the room's lights flickering: how far they dip, 0 .. 1
     float x0, x1;               // the picture's columns that aren't a black border
     life_vertex_t v[4][LIFE_MAX_VERTICES];
     int n[4];

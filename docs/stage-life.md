@@ -2,8 +2,9 @@
 
 An option that gives the stages weather and air: snow, rain, embers, dust,
 ash, sparks, petals or fireflies, haze round the far ground and mist on the
-floor, heat shimmer over the hot stages and lightning in the storms. It is
-off by default, so the games look as the arcade did until you turn it on.
+floor, heat shimmer over the hot stages, lightning in the storms, a strip
+light on the blink in the gym, and dust (or snow, or splashes) where a
+fighter lands. It is off by default, so the games look as the arcade did until you turn it on.
 
 It works over the original sprites and over [HD sprites](../README.md#hd-sprites-experimental),
 with or without [glow and soft shadows](glow-and-soft-shadows.md), and
@@ -27,7 +28,7 @@ What each stage gets:
 
 | Killer Instinct | |
 |---|---|
-| The boxing gym (Combo's) | dust in the lamplight, no mist |
+| The boxing gym (Combo's) | dust in the lamplight, a strip light on the blink, no mist |
 | The library | dust in the firelight, warm haze |
 | The street | rain, grey mist on the road |
 | The temple in the snow (Glacius's) | heavy snow |
@@ -35,6 +36,7 @@ What each stage gets:
 | The canyon at sunset | blowing dust, heat shimmer |
 | The desert at night | dust, cold haze |
 | The rooftop at night (Orchid's) | rain, and nothing else |
+| The rooftop at sunset (Cinder's) | only the dust of landings |
 | The golden temple | embers and dust |
 | The mountain in the snow | heavy snow, wind |
 | The ship's hold | dust, low mist |
@@ -55,6 +57,11 @@ What each stage gets:
 | The stones at sunset | embers and ash, heat shimmer |
 | The ship in a storm | heavy rain, lightning |
 | The laboratory | sparks and dust |
+
+Every stage in the tables also gets a puff where a fighter lands, from a
+jump or knocked down, bigger the harder it comes down: dust the colour of
+the floor under it, snow on the snowy stages (powder and flakes thrown up),
+and drops splashing up on the wet ones.
 
 ## Depth and parallax
 
@@ -79,7 +86,7 @@ even where the stage's own art is one flat picture.
 
 ## How it works
 
-`life.c` reads three things from the game's RAM, only reading:
+`life.c` reads four things from the game's RAM, only reading:
 
 - the stage being fought on: a byte at profile `stage` (KI1 `0x8623a`, KI2
   `0x7f5706`) holding the game's number for it, which picks the stage's
@@ -91,16 +98,30 @@ even where the stage's own art is one flat picture.
   with the byte at `0x34f3a` set; profile `stage_alt` says so, and the
   table has it as 20;
 - the camera's position across: a word at profile `camera_x` (KI1
-  `0x861c0`, KI2 `0x7f5680`), in 24.8 picture pixels;
+  `0x861c0`, KI2 `0x7f5680`), in 24.8 picture pixels. KI2's grows as the
+  view moves right, KI1's shrinks (profile `camera_reversed`); the first
+  version read KI1's the other way round, so its air drifted against the
+  stage as the camera panned;
 - whether a fight is on: the fighters' blocks (profile `fighter_p1`), as
-  training mode reads them.
+  training mode reads them;
+- where each fighter is: in its block, the same in both games, its feet on
+  the picture (16-bit whole pixels, across at profile `fighter_x` = `0x6a`,
+  down at `fighter_y` = `0x6e`) and how high it is off the floor (32-bit,
+  8.8, `fighter_air` = `0x0c`; 0 on it).
 
 They were found by comparing headless fights on each stage, one- and
-two-player, and walking, and checked in the code that picks the stage
+two-player, walking and jumping, and checked in the code that picks the stage
 (KI1 1.5d and KI2 L1.4; KI1 1.4 not checked). Every particle is a function of the frame
 number: where it starts, how it falls, drifts, spins or flickers, all from
-a hash of its number. Nothing is kept from frame to frame except the fade,
-so rewind, run-ahead and netplay rollbacks show the air where it would be.
+a hash of its number. Nothing is kept from frame to frame except the fade
+and the landings, so rewind, run-ahead and netplay rollbacks show the air
+where it would be. A landing is seen as it happens, on a drawn frame where
+a fighter that was off the floor is on it again, and kept by its frame
+number, where on the stage, how fast it came down and the floor's colour
+round its feet (the stage's own pixels, through the stage mask); its puff
+is then a function of the time since, like the rest. Up to eight are kept,
+for a little over a second each; a rewind to before one, or a state
+loaded, forgets it.
 
 `life_gl.c` draws it with OpenGL 2.1:
 
@@ -112,8 +133,12 @@ so rewind, run-ahead and netplay rollbacks show the air where it would be.
   added (embers, sparks, fireflies glow);
 - heat shimmer: what is drawn so far, copied and redrawn rippling between
   the horizon and the floor;
-- lightning: the sky and the stage brightened, most at the top, now and
-  then for a few frames.
+- lightning (table column `lights` = `LIFE_LIGHTNING`): the sky and the
+  stage brightened, most at the top, now and then for a few frames;
+- a strip light on the blink (`LIFE_FLICKER`): now and then a burst of
+  dips a few frames each, the stage darkened, not the fighters or the
+  scoreboard (the game draws no light we could dim in the fighters
+  without relighting them).
 
 Behind the fighters it draws only where the stage shows, through the
 stage mask the glow and soft shadows already work out from the game's
@@ -141,7 +166,11 @@ in front of them.
   reached. Adding one is a
   row in the profile. `KI2_LIFE_DEBUG=1` prints, every second of a drawn
   frame, the stage number it reads, whether a fight is on, the camera and
-  how far it has faded in, and says when a stage isn't in the table.
+  how far it has faded in, and says when a stage isn't in the table; and
+  each landing it sees, with where and how fast.
+- Landings are seen only on drawn frames: a headless run sees them only
+  if `KI2_HD_SHOT` takes every frame from the jump to the landing. A
+  fighter swept off its feet, never off the floor, kicks up nothing.
 - The horizon rows, colours and amounts were tuned by eye from 4K
   screenshots of one camera position per stage.
 - Not with a libretro shader preset (the same as HD sprites and glow), or
@@ -157,4 +186,7 @@ in front of them.
 - `KI2_HD_SHOT=F1,F2,...` in a headless run writes `hd_<F>.png` with it at
   3840x2160 (with HD art if `KI2_HD` is given). A shot fades straight to
   full strength.
+- To see a landing headless, add a jump to the script (`F:p1up:6`) and shoot
+  every frame from a few after it until a second after it lands; the log
+  says when it landed with `KI2_LIFE_DEBUG=1`.
 - These screenshots are the game's art: never commit them.

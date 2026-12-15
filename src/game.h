@@ -10,6 +10,7 @@ enum { BGVIDEO_NONE, BGVIDEO_BLOCKS, BGVIDEO_RUNS };
 
 // Stage life (life.h): what one of the game's stages gets with it on.
 enum { LIFE_NONE, LIFE_SNOW, LIFE_RAIN, LIFE_EMBERS, LIFE_DUST, LIFE_ASH, LIFE_SPARKS, LIFE_PETALS, LIFE_FIREFLIES };
+enum { LIFE_LIGHTNING = 1, LIFE_FLICKER };     // stage_life_t.lights
 typedef struct {
     int stage;                  // the game's number for it (profile stage)
     struct { int kind, amount; } p[2];  // up to two kinds of particles, amount 1-100
@@ -17,7 +18,8 @@ typedef struct {
     uint32_t mist;              // the colour of its haze and mist, 0xRRGGBB
     int haze, ground_mist;      // how thick, 0-100: haze round the far ground, mist on the floor
     int horizon;                // the picture row where the far ground meets the sky
-    bool heat, storm;           // heat shimmer over the ground; lightning in the sky
+    bool heat;                  // heat shimmer over the ground
+    int lights;                 // LIFE_LIGHTNING in the sky, or LIFE_FLICKER: the room's lights flicker
     int fog;                    // 0-100: a bank of mist high over the stage, above the fighters' heads
 } stage_life_t;
 
@@ -154,7 +156,14 @@ typedef struct {
     // stage gets; stages not listed get nothing. stage_alt: a byte that, when
     // set, says stage stage_alt_of is drawn as stage stage_alt_is instead
     // (KI1 loads its lava ring as stage 5, the canyon, with a flag).
+    // camera_reversed: the word shrinks as the view moves right (KI1).
+    // fighter_x, _y, _air: offsets in a fighter's block (fighter_p1) of
+    // where its feet are on the picture (16-bit, whole pixels across and
+    // down) and how high it is off the floor (32-bit, 8.8; 0 on it), for
+    // the dust it kicks up landing; 0 = not known.
     uint32_t stage, camera_x;
+    bool camera_reversed;
+    uint32_t fighter_x, fighter_y, fighter_air;
     uint32_t stage_alt;
     int stage_alt_of, stage_alt_is;
     const stage_life_t *stage_life;
