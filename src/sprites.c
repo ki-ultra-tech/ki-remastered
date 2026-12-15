@@ -750,6 +750,32 @@ static void on_rlepic(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
 
+/* A whole picture copied in from those decoded into RAM earlier (profile
+   picbank): the high scores' background, a movie's frames decoded at once.
+   a0: which, at picbank_src + a0 x 320 x 240 x 2; into the framebuffer at
+   *picbank_fb. Passed on as a movie's frame. */
+static void on_picbank(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb, n = (uint32_t)c->r[4];
+    if (!hook_peek(game.picbank + 16, &op, 4) || op != game.picbank_op || n >= 64) return;
+    if (!hook_peek(game.picbank_fb, &fb, 4)) return;
+    fb &= 0x1fffffff;
+    if (fb != 0x30000 && fb != 0x58000) return;
+    static uint16_t px[320 * 240];
+    static uint8_t pic_of[320 * 240];
+    static int16_t src[320 * 240 * 2];
+    if (!hook_peek(game.picbank_src + n * (uint32_t)sizeof px, px, sizeof px)) return;
+    for (int p = 0; p < 320 * 240; p++) {
+        pic_of[p] = 1;
+        src[2 * p] = (int16_t)(2 * (p % 320));
+        src[2 * p + 1] = (int16_t)(p / 320);
+    }
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    d.pic[0] = (bg_picture_t){ sprite_hash(px, sizeof px), px, 320, 240, false };
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
 /* A letter of text (profile glyph), drawn at the routine's entry with a2 =
    the character, a0 = the row, v1 = the column. glyph_vars: the byte that
    makes the shadow black, the byte that turns off the characters' own
@@ -1034,6 +1060,7 @@ bool bgframes_watch(bgframe_watch_fn fn)
         if (game.addpic) vf_hooked = vf_hooked && hook_add(game.addpic, on_addpic, NULL);
         if (game.piccopy) vf_hooked = vf_hooked && hook_add(game.piccopy, on_piccopy, NULL);
         if (game.rlepic) vf_hooked = vf_hooked && hook_add(game.rlepic, on_rlepic, NULL);
+        if (game.picbank) vf_hooked = vf_hooked && hook_add(game.picbank, on_picbank, NULL);
         if (game.shrink) vf_hooked = vf_hooked && hook_add(game.shrink, on_shrink, NULL);
         if (game.piccheck) vf_hooked = vf_hooked && hook_add(game.piccheck, on_piccheck, NULL);
         if (game.layers) vf_hooked = vf_hooked && hook_add(game.layers, on_layers, NULL) &&

@@ -105,6 +105,11 @@ typedef struct {
     // The routine that draws a whole picture from a run-length code (the
     // title screen; sprites.c): its address and the instruction 16 bytes in.
     uint32_t rlepic, rlepic_op;
+    // The routine that copies one of the whole pictures decoded into RAM
+    // earlier into the framebuffer (the high scores' background; sprites.c):
+    // its address, the instruction 16 bytes in, where the pictures are, and
+    // the framebuffer's address.
+    uint32_t picbank, picbank_op, picbank_src, picbank_fb;
     // The routine that draws a letter of text into the framebuffer, blending
     // its edges (the attract mode's bios; sprites.c): its address, the
     // instruction 16 bytes in, and its variables (sprites.c says which).

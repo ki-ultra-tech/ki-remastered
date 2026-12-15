@@ -51,6 +51,7 @@ const game_t game_ki1 = {
     .piccopy = 0x88029410, .piccopy_op = 0x114b001a, .piccopy_src = 0x883d0000,
     .piccopy_vars = { 0x8808f56e, 0x8808f570, 0x8808f5d0 },
     .rlepic = 0x8800c598, .rlepic_op = 0x3c040002,
+    .picbank = 0x8802cdbc, .picbank_op = 0x00a00821, .picbank_src = 0x88100000, .picbank_fb = 0x88040dc8,
     .glyph = 0x880227b8, .glyph_op = 0xafa30008,
     .piccheck = 0x88029f84, .piccheck_op = 0x8f7bf5d4, .piccheck_src = 0x884a0000,
     .layers = 0x8800c744, .layers_op = 0x00063a40, .layers_sky = 0x8800c6f4, .layers_ret = 0x8800c70c,
