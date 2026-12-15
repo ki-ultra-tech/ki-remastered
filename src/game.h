@@ -154,7 +154,14 @@ typedef struct {
     // stage gets; stages not listed get nothing. stage_alt: a byte that, when
     // set, says stage stage_alt_of is drawn as stage stage_alt_is instead
     // (KI1 loads its lava ring as stage 5, the canyon, with a flag).
+    // camera_reversed: the word shrinks as the view moves right (KI1).
+    // fighter_x, _y, _air: offsets in a fighter's block (fighter_p1) of
+    // where its feet are on the picture (16-bit, whole pixels across and
+    // down) and how high it is off the floor (32-bit, 8.8; 0 on it), for
+    // the splash it throws up landing in the rain; 0 = not known.
     uint32_t stage, camera_x;
+    bool camera_reversed;
+    uint32_t fighter_x, fighter_y, fighter_air;
     uint32_t stage_alt;
     int stage_alt_of, stage_alt_is;
     const stage_life_t *stage_life;

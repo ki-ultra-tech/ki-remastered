@@ -217,6 +217,95 @@ static float lightning(double t)
     return f > 1 ? 1 : f;
 }
 
+/* ---------------------------------------------------------------- */
+// Splashes where a fighter lands in the rain, from a jump or knocked down.
+// A landing is seen as it happens (a fighter off the floor is on it again)
+// and kept by its frame number, where on the stage and how hard; the
+// splash is then a function of the time since, like the rest. A rewind
+// before one, or a state loaded, forgets it.
+
+typedef struct { uint64_t frame; float x, y, power; } landing_t;
+static landing_t landings[8];
+static bool watching;
+#define LANDING_SECONDS 1.0
+
+// Where the camera is for something that must stay put on the floor: a
+// point on the stage is at its x minus this. (The air above moves by the
+// word as the game keeps it, which on KI1 runs the other way; it looked
+// better so in play testing.)
+static float floor_camera(void) { return game.camera_reversed ? -camera() : camera(); }
+
+static void watch_landings(uint64_t fr, bool jump, int step)
+{
+    static int32_t air[2], fall[2];
+    for (int i = 0; i < 8; i++)
+        if (jump || landings[i].frame > fr || (double)(fr - landings[i].frame) / FPS > LANDING_SECONDS)
+            landings[i].power = 0;
+    if (!game.fighter_air) return;
+    for (int p = 0; p < 2; p++) {
+        uint32_t b = game.fighter_p1 + (uint32_t)p * game.health_step;
+        int32_t h = (int32_t)word(b + game.fighter_air);      // 8.8 off the floor
+        if (jump || !watching) {
+            air[p] = h;
+            fall[p] = 0;
+            continue;
+        }
+        if (step <= 0) continue;
+        if (h > 0) {
+            fall[p] = (air[p] - h) / step;                      // + while coming down
+        } else if (air[p] > 0) {
+            double v = fmax(fall[p], air[p] / step) / 256.0;    // pixels a frame as it landed
+            if (v >= 2.5) {
+                landing_t *l = &landings[0];
+                for (int i = 1; i < 8; i++)
+                    if (landings[i].power == 0 || (l->power > 0 && landings[i].frame < l->frame)) l = &landings[i];
+                int x = (int16_t)(ram2[b + game.fighter_x] | ram2[b + game.fighter_x + 1] << 8);
+                int y = (int16_t)(ram2[b + game.fighter_y] | ram2[b + game.fighter_y + 1] << 8);
+                l->frame = fr;
+                l->x = (float)x + floor_camera();
+                l->y = (float)y;
+                l->power = (float)fmin(1.5, fmax(0.3, (v - 2) / 7));
+                if (getenv("KI2_LIFE_DEBUG"))
+                    fprintf(stderr, "life: frame %llu fighter %d landed at %d,%d, %.1f pixels a frame\n",
+                            (unsigned long long)fr, p + 1, x, y, v);
+            }
+            fall[p] = 0;
+        }
+        air[p] = h;
+    }
+    watching = true;
+}
+
+// Each landing's splash: drops thrown up and out from the feet, falling
+// back, some in front of the fighters, some behind.
+static void splashes(void)
+{
+    for (int k = 0; k < 8; k++) {
+        const landing_t *l = &landings[k];
+        double a = F->t - l->frame / FPS;
+        if (l->power <= 0 || a < 0 || a > LANDING_SECONDS) continue;
+        double x0 = l->x - floor_camera(), y0 = l->y;
+        uint32_t seed = (uint32_t)l->frame * 131u + (uint32_t)k * 0x1000u;
+        int n = (int)(14 + 34 * l->power);
+        if (cfg.stage_life == 1) n = n * 2 / 3;
+        for (int i = 0; i < n; i++) {
+            uint32_t id = seed + (uint32_t)i;
+            double side = rnd(id, 41) < 0.5 ? -1 : 1, u = rnd(id, 42), v = rnd(id, 43);
+            int list = rnd(id, 44) < 0.45 ? FRONT_ALPHA : BACK_ALPHA;
+            const double g = 420;
+            double vx = side * (25 + 75 * u) * l->power, vy = (70 + 90 * v) * (0.6 + 0.4 * l->power);
+            double life = 2 * vy / g;                           // back on the floor
+            if (a > life) continue;
+            double x = x0 + side * (2 + 8 * rnd(id, 45)) + vx * a, y = y0 - 1 - (vy * a - g / 2 * a * a);
+            double dx = vx, dy = -(vy - g * a), d = sqrt(dx * dx + dy * dy) + 1e-6;
+            dx /= d;
+            dy /= d;
+            quad(list, x, y, dx * 2.2, dy * 2.2, -dy * 0.35, dx * 0.35, 0.82f, 0.86f, 0.95f,
+                 (float)(0.75 * (1 - a / life)), 0.6f);
+        }
+    }
+}
+
 // A column of the picture that is black all the way down: KI1 leaves its
 // last few so, and nothing is drawn over them.
 static bool blank(const uint16_t *fb, int x)
@@ -249,6 +338,8 @@ bool life_prepare(life_frame_t *f)
         fprintf(stderr, "life: frame %llu stage %d fight %d%d camera %.1f level %.2f%s\n",
                 (unsigned long long)fr, stage_number(), ram2[game.fighter_p1 + 1] >> 7,
                 ram2[game.fighter_p1 + game.health_step + 1] >> 7, camera(), level, s ? "" : " (not in the table)");
+    if (s && s->p[0].kind == LIFE_RAIN) watch_landings(fr, jump, step);
+    else watching = false;
     if (!last || level <= 0) return false;
     s = last;
     F = f;
@@ -267,5 +358,6 @@ bool life_prepare(life_frame_t *f)
     for (int k = 0; k < 2; k++)
         if (s->p[k].kind > LIFE_NONE && s->p[k].kind <= LIFE_FIREFLIES)
             particles(s, s->p[k].kind, s->p[k].amount, (uint32_t)(k + 1) * 0x10000u);
+    if (s->p[0].kind == LIFE_RAIN) splashes();
     return true;
 }

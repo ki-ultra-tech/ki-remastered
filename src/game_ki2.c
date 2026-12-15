@@ -66,6 +66,7 @@ const game_t game_ki2 = {
     // found by comparing fights on each stage, and walking; the stage is
     // the one the game picks for every fight, one- or two-player
     .stage = 0x7f5706, .camera_x = 0x7f5680,
+    .fighter_x = 0x6a, .fighter_y = 0x6e, .fighter_air = 0x0c,   // as KI1's, checked by jumping and walking
     .stage_life = ki2_life, .stage_life_n = sizeof ki2_life / sizeof ki2_life[0],
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;

@@ -2,8 +2,8 @@
 
 An option that gives the stages weather and air: snow, rain, embers, dust,
 ash, sparks, petals or fireflies, haze round the far ground and mist on the
-floor, heat shimmer over the hot stages and lightning in the storms. It is
-off by default, so the games look as the arcade did until you turn it on.
+floor, heat shimmer over the hot stages, lightning in the storms, and
+splashes where a fighter lands in the rain. It is off by default, so the games look as the arcade did until you turn it on.
 
 It works over the original sprites and over [HD sprites](../README.md#hd-sprites-experimental),
 with or without [glow and soft shadows](glow-and-soft-shadows.md), and
@@ -56,6 +56,9 @@ What each stage gets:
 | The ship in a storm | heavy rain, lightning |
 | The laboratory | sparks and dust |
 
+On the rainy stages a fighter landing from a jump, or knocked down,
+throws up a splash round its feet, bigger the harder it comes down.
+
 ## Depth and parallax
 
 The game already scrolls its stages in depth: its backgrounds are
@@ -93,7 +96,18 @@ even where the stage's own art is one flat picture.
 - the camera's position across: a word at profile `camera_x` (KI1
   `0x861c0`, KI2 `0x7f5680`), in 24.8 picture pixels;
 - whether a fight is on: the fighters' blocks (profile `fighter_p1`), as
-  training mode reads them.
+  training mode reads them;
+- on the rainy stages, where each fighter is: in its block, the same in
+  both games, its feet on the picture (16-bit whole pixels, across at
+  profile `fighter_x` = `0x6a`, down at `fighter_y` = `0x6e`) and how high
+  it is off the floor (32-bit, 8.8, `fighter_air` = `0x0c`; 0 on it). A
+  landing is seen as it happens, on a drawn frame where a fighter that was
+  off the floor is on it again, and kept by its frame number, where on the
+  stage and how fast it came down; its splash is then a function of the
+  time since, like the rest. KI2's camera word grows as the view moves
+  right and KI1's shrinks (profile `camera_reversed`), which the splashes
+  allow for so they stay on the floor; the air moves by the word as the
+  game keeps it, which looked better in play testing.
 
 They were found by comparing headless fights on each stage, one- and
 two-player, and walking, and checked in the code that picks the stage
@@ -141,7 +155,10 @@ in front of them.
   reached. Adding one is a
   row in the profile. `KI2_LIFE_DEBUG=1` prints, every second of a drawn
   frame, the stage number it reads, whether a fight is on, the camera and
-  how far it has faded in, and says when a stage isn't in the table.
+  how far it has faded in, and says when a stage isn't in the table; and
+  each landing it sees on a rainy stage, with where and how fast.
+- Landings are seen only on drawn frames: a headless run sees one only if
+  `KI2_HD_SHOT` takes every frame from the jump to the landing.
 - The horizon rows, colours and amounts were tuned by eye from 4K
   screenshots of one camera position per stage.
 - Not with a libretro shader preset (the same as HD sprites and glow), or

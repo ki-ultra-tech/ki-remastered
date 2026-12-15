@@ -84,7 +84,8 @@ const game_t game_ki1 = {
     // stage is the one the game picks for every fight (0x8808dc28 holds only
     // the last random pick of two-player fights), before stages 6-9 share
     // one set of art at 0x86238; stage 20 is loaded as 5 with 0x34f3a set
-    .stage = 0x8623a, .camera_x = 0x861c0,
+    .stage = 0x8623a, .camera_x = 0x861c0, .camera_reversed = true,
+    .fighter_x = 0x6a, .fighter_y = 0x6e, .fighter_air = 0x0c,   // by jumping and walking
     .stage_alt = 0x34f3a, .stage_alt_of = 5, .stage_alt_is = 20,
     .stage_life = ki1_life, .stage_life_n = sizeof ki1_life / sizeof ki1_life[0],
 
