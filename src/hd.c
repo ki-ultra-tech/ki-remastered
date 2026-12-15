@@ -193,14 +193,20 @@ static void put_still(list_t *l, const still_t *m)
         }
 }
 
-static bool still_there(const still_t *m, int b)
+// How many of a still's pixels buffer b shows, or has had drawn over them.
+static int still_shown(const still_t *m, int b)
 {
     const uint16_t *fb = buffer_pixels(b);
     int same = 0;
     for (int y = 0; y < m->rows; y++)
         for (int x = 0; x < m->w; x++)
             same += m->over[y * m->w + x] || fb[(m->y0 + y) * 320 + m->x0 + x] == m->px[y * m->w + x];
-    return same * 10 >= m->w * m->rows * 9;
+    return same;
+}
+
+static bool still_there(const still_t *m, int b)
+{
+    return still_shown(m, b) * 10 >= m->w * m->rows * 9;
 }
 
 /* A movie's frames follow each other the same way every time it plays, and
@@ -286,7 +292,8 @@ int hd_upcoming(uint64_t *hash, int *w, int *h, int max)
 // The buffer's stills that it still shows, into a list, earliest first.
 // The other buffer's too, where this one shows them: a still screen is
 // drawn into one buffer and copied into the other by code that isn't
-// watched (the legal screens).
+// watched (the legal screens, and the last frame of the logo's movie over
+// the one before it, which is nearly the same).
 static void put_stills(list_t *l, int b)
 {
     still_t *st = stills[b];
@@ -295,10 +302,14 @@ static void put_stills(list_t *l, int b)
     for (int i = 0; i < ADDED; i++) {
         const still_t *o = &stills[!b][i];
         if (!o->has || o->add || !still_there(o, b)) continue;
-        bool own = false;                           // its own in that place wins
+        int own = -1;                               // its own in that place wins, unless it shows less
         for (int k = 0; k < ADDED; k++)
-            own = own || (st[k].has && st[k].x0 == o->x0 && st[k].y0 == o->y0 && st[k].w == o->w && st[k].rows == o->rows);
-        for (int k = 0; k < ADDED && !own; k++)
+            if (st[k].has && st[k].x0 == o->x0 && st[k].y0 == o->y0 && st[k].w == o->w && st[k].rows == o->rows) own = k;
+        if (own >= 0) {
+            if (st[own].hash != o->hash && still_shown(o, b) > still_shown(&st[own], b)) st[own] = *o;
+            continue;
+        }
+        for (int k = 0; k < ADDED; k++)
             if (!st[k].has) { st[k] = *o; break; }
     }
     for (uint64_t last = 0;;) {
