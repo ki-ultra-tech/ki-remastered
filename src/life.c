@@ -3,7 +3,6 @@
 #include "life.h"
 #include "life_frame.h"
 #include "config.h"
-#include "fx.h"
 #include "game.h"
 #include "machine.h"
 #include "mem.h"
@@ -23,13 +22,8 @@ static uint32_t word(uint32_t at)
     return r[0] | r[1] << 8 | (uint32_t)r[2] << 16 | (uint32_t)r[3] << 24;
 }
 
-// Where the game's camera is across the stage, in picture pixels, growing
-// as the view moves right (so a point on the stage is at its x - camera).
-static float camera(void)
-{
-    float c = (float)((int32_t)word(game.camera_x) / 256.0);
-    return game.camera_reversed ? -c : c;
-}
+// Where the game's camera is across the stage, in picture pixels.
+static float camera(void) { return (float)((int32_t)word(game.camera_x) / 256.0); }
 
 // The game's number for the stage it last loaded.
 static int stage_number(void)
@@ -223,152 +217,6 @@ static float lightning(double t)
     return f > 1 ? 1 : f;
 }
 
-// A strip light on the blink: now and then, in a few seconds' slot, a
-// burst of dips a few frames each, now and then going right off.
-static float flicker(double t)
-{
-    const double slot = 4.0;
-    long k = (long)floor(t / slot);
-    if (rnd((uint32_t)k, 31) > 0.6) return 0;
-    double at = t - (k * slot + 0.3 + 2.8 * rnd((uint32_t)k, 32));
-    if (at < 0 || at > 0.35 + 0.5 * rnd((uint32_t)k, 33)) return 0;
-    uint32_t cell = (uint32_t)k * 64u + (uint32_t)(at * 20);
-    if (at * 20 >= 1 && rnd(cell, 34) > 0.5) return 0;
-    return (float)(0.5 + 0.5 * rnd(cell, 35));
-}
-
-/* ---------------------------------------------------------------- */
-// Dust kicked up where a fighter lands, from a jump or knocked down. A
-// landing is seen as it happens (a fighter off the floor is on it again)
-// and kept by its frame number, where on the stage, how hard and the
-// floor's colour there; the puff is then a function of the time since,
-// like the rest. A rewind before one, or a state loaded, forgets it.
-
-typedef struct { uint64_t frame; float x, y, power, r, g, b; } landing_t;
-static landing_t landings[8];
-static bool watching;
-#define LANDING_SECONDS 1.3
-
-// The floor round where it landed: the stage's own pixels (fx's mask, so
-// not the fighters) in the rows under its feet, lightened, as dust is.
-static void floor_colour(landing_t *l, int x, int y, const stage_life_t *s)
-{
-    const uint16_t *fb = video_base();
-    const fx_frame_t *fx = fx_gl_frame();
-    double sum[3] = { 0, 0, 0 };
-    int n = 0;
-    for (int yy = y + 1; yy < y + 9 && yy < 240; yy++)
-        for (int xx = x - 40; xx <= x + 40; xx += 2) {
-            if (xx < 0 || xx >= 320 || yy < 0 || !fx->stage[yy * 320 + xx]) continue;
-            uint16_t p = fb[yy * 320 + xx];
-            sum[0] += p & 31; sum[1] += p >> 5 & 31; sum[2] += p >> 10 & 31;
-            n++;
-        }
-    float c[3] = { (s->mist >> 16 & 255) / 255.0f, (s->mist >> 8 & 255) / 255.0f, (s->mist & 255) / 255.0f };
-    if (n) for (int k = 0; k < 3; k++) c[k] = (float)(sum[k] / n / 31);
-    float w = s->p[0].kind == LIFE_SNOW ? 0.55f : 0.3f;
-    l->r = c[0] + (1 - c[0]) * w;
-    l->g = c[1] + (1 - c[1]) * w;
-    l->b = c[2] + (1 - c[2]) * w;
-}
-
-static void watch_landings(const stage_life_t *s, uint64_t fr, bool jump, int step)
-{
-    static int32_t air[2], fall[2];
-    for (int i = 0; i < 8; i++)
-        if (jump || landings[i].frame > fr || (double)(fr - landings[i].frame) / FPS > LANDING_SECONDS)
-            landings[i].power = 0;
-    if (!game.fighter_air) return;
-    for (int p = 0; p < 2; p++) {
-        uint32_t b = game.fighter_p1 + (uint32_t)p * game.health_step;
-        int32_t h = (int32_t)word(b + game.fighter_air);      // 8.8 off the floor
-        if (jump || !watching) {
-            air[p] = h;
-            fall[p] = 0;
-            continue;
-        }
-        if (step <= 0) continue;
-        if (h > 0) {
-            fall[p] = (air[p] - h) / step;                      // + while coming down
-        } else if (air[p] > 0) {
-            double v = fmax(fall[p], air[p] / step) / 256.0;    // pixels a frame as it landed
-            if (v >= 2.5) {
-                landing_t *l = &landings[0];
-                for (int i = 1; i < 8; i++)
-                    if (landings[i].power == 0 || (l->power > 0 && landings[i].frame < l->frame)) l = &landings[i];
-                int x = (int16_t)(ram2[b + game.fighter_x] | ram2[b + game.fighter_x + 1] << 8);
-                int y = (int16_t)(ram2[b + game.fighter_y] | ram2[b + game.fighter_y + 1] << 8);
-                l->frame = fr;
-                l->x = (float)x + camera();
-                l->y = (float)y;
-                l->power = (float)fmin(1.5, fmax(0.3, (v - 2) / 7));
-                floor_colour(l, x, y, s);
-                if (getenv("KI2_LIFE_DEBUG"))
-                    fprintf(stderr, "life: frame %llu fighter %d landed at %d,%d, %.1f pixels a frame\n",
-                            (unsigned long long)fr, p + 1, x, y, v);
-            }
-            fall[p] = 0;
-        }
-        air[p] = h;
-    }
-    watching = true;
-}
-
-// Each landing's puff: dust (or snow) blown out from the feet, rising a
-// little, spreading and thinning; on a wet stage, drops thrown up and out,
-// and in snow, flakes with the powder. Some in front of the fighters, some
-// behind.
-static void puffs(const stage_life_t *s)
-{
-    int kind = s->p[0].kind == LIFE_RAIN ? LIFE_RAIN : s->p[0].kind == LIFE_SNOW ? LIFE_SNOW : LIFE_DUST;
-    for (int k = 0; k < 8; k++) {
-        const landing_t *l = &landings[k];
-        double a = F->t - l->frame / FPS;
-        if (l->power <= 0 || a < 0 || a > LANDING_SECONDS) continue;
-        double x0 = l->x - F->cam, y0 = l->y;
-        uint32_t seed = (uint32_t)l->frame * 131u + (uint32_t)k * 0x1000u;
-        int n = (int)((kind == LIFE_RAIN ? 14 : 36) + 34 * l->power);
-        if (cfg.stage_life == 1) n = n * 2 / 3;
-        for (int i = 0; i < n; i++) {
-            uint32_t id = seed + (uint32_t)i;
-            double side = rnd(id, 41) < 0.5 ? -1 : 1, u = rnd(id, 42), v = rnd(id, 43);
-            bool front = rnd(id, 44) < 0.45;
-            int list = front ? FRONT_ALPHA : BACK_ALPHA;
-            if (kind == LIFE_RAIN || (kind == LIFE_SNOW && (i & 1))) {
-                const double g = kind == LIFE_RAIN ? 420 : 300;
-                double vx = side * (25 + 75 * u) * l->power;
-                double vy = (kind == LIFE_RAIN ? 70 + 90 * v : 40 + 70 * v) * (0.6 + 0.4 * l->power);
-                double life = 2 * vy / g;                       // back on the floor
-                if (a > life) continue;
-                double x = x0 + side * (2 + 8 * rnd(id, 45)) + vx * a, y = y0 - 1 - (vy * a - g / 2 * a * a);
-                if (kind == LIFE_SNOW) {
-                    double r = 0.6 + 0.5 * rnd(id, 48);
-                    quad(list, x, y, r, 0, 0, r, 0.95f, 0.97f, 1.0f, (float)(0.9 * sqrt(1 - a / life)), 1.0f);
-                    continue;
-                }
-                double dx = vx, dy = -(vy - g * a), d = sqrt(dx * dx + dy * dy) + 1e-6;
-                dx /= d;
-                dy /= d;
-                quad(list, x, y, dx * 2.2, dy * 2.2, -dy * 0.35, dx * 0.35, 0.82f, 0.86f, 0.95f,
-                     (float)(0.75 * (1 - a / life)), 0.6f);
-            } else {
-                double life = (0.6 + 0.6 * rnd(id, 46)) * (kind == LIFE_SNOW ? 0.8 : 1.0);
-                if (a > life) continue;
-                // out to both sides; the middle billows up higher
-                const double tau = 0.22;
-                double s = side * u, vx = s * 200 * l->power, rise = (3 + 24 * (1 - u) * v) * l->power;
-                double x = x0 + s * 10 + vx * tau * (1 - exp(-a / tau));
-                double y = y0 - 1 - rise * (1 - exp(-a / 0.3)) + 4 * rnd(id, 47);
-                double r = (1.2 + 4.0 * rnd(id, 48)) * (1 + 3.5 * a / life) * (0.7 + 0.3 * l->power);
-                double f = 1 - a / life;
-                float al = (float)((kind == LIFE_SNOW ? 0.85 : 0.7) * (0.45 + 0.55 * rnd(id, 49)) * pow(f, 1.5) *
-                                   fmin(1.0, a * 20)) * (front ? 0.85f : 1.0f);
-                quad(list, x, y, r * 1.3, 0, 0, r, l->r, l->g, l->b, al, 1.8f);
-            }
-        }
-    }
-}
-
 // A column of the picture that is black all the way down: KI1 leaves its
 // last few so, and nothing is drawn over them.
 static bool blank(const uint16_t *fb, int x)
@@ -401,8 +249,6 @@ bool life_prepare(life_frame_t *f)
         fprintf(stderr, "life: frame %llu stage %d fight %d%d camera %.1f level %.2f%s\n",
                 (unsigned long long)fr, stage_number(), ram2[game.fighter_p1 + 1] >> 7,
                 ram2[game.fighter_p1 + game.health_step + 1] >> 7, camera(), level, s ? "" : " (not in the table)");
-    if (s) watch_landings(s, fr, jump, step);
-    else watching = false;
     if (!last || level <= 0) return false;
     s = last;
     F = f;
@@ -410,13 +256,7 @@ bool life_prepare(life_frame_t *f)
     f->level = level;
     f->t = (double)fr / FPS;
     f->cam = camera();
-    // The mist, haze and heat shimmer move by the camera word as the game
-    // keeps it, which on KI1 runs the other way from the view: on KI1's
-    // stages (pre-rendered views that turn as they pan) that looked better
-    // in play testing than moving them with the floor.
-    f->air_cam = game.camera_reversed ? -f->cam : f->cam;
-    f->flash = s->lights == LIFE_LIGHTNING ? lightning(f->t) : 0;
-    f->dim = s->lights == LIFE_FLICKER ? flicker(f->t) : 0;
+    f->flash = s->storm ? lightning(f->t) : 0;
     const uint16_t *fb = video_base();
     int x0 = 0, x1 = 320;
     while (x1 > 280 && blank(fb, x1 - 1)) x1--;
@@ -427,6 +267,5 @@ bool life_prepare(life_frame_t *f)
     for (int k = 0; k < 2; k++)
         if (s->p[k].kind > LIFE_NONE && s->p[k].kind <= LIFE_FIREFLIES)
             particles(s, s->p[k].kind, s->p[k].amount, (uint32_t)(k + 1) * 0x10000u);
-    puffs(s);
     return true;
 }

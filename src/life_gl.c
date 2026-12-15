@@ -14,7 +14,7 @@
 #define NOISE 256                   // the noise texture's size; it tiles
 
 static bool ready_gl, failed;
-static GLuint prog_part, prog_mist, prog_flash, prog_dim, prog_heat;
+static GLuint prog_part, prog_mist, prog_flash, prog_heat;
 static GLuint tex_noise, tex_scene;
 static int scene_w, scene_h;
 static life_frame_t fr;
@@ -99,30 +99,17 @@ static const char *fs_mist =
     "}\n";
 
 // Lightning: the sky and the stage brighten, most at the top (added), not
-// the fighters or the scoreboard.
+// the fighters.
 static const char *fs_flash =
     "#version 120\n"
     "uniform sampler2D stage;\n"
-    "uniform float flash, ground, hud;\n"
+    "uniform float flash, ground;\n"
     "uniform vec2 cols;\n"
     "varying vec2 pic;\n"
     "void main() {\n"
-    "    if (pic.x < cols.x || pic.x >= cols.y || pic.y < hud) discard;\n"
+    "    if (pic.x < cols.x || pic.x >= cols.y) discard;\n"
     "    float a = flash * (1.0 - 0.75 * clamp(pic.y / ground, 0.0, 1.0)) * texture2D(stage, pic / vec2(320.0, 240.0)).r;\n"
     "    gl_FragColor = vec4(vec3(0.62, 0.68, 0.85) * a, 1.0);\n"
-    "}\n";
-
-// A strip light flickering: the stage darkens (not the fighters, nor the
-// scoreboard).
-static const char *fs_dim =
-    "#version 120\n"
-    "uniform sampler2D stage;\n"
-    "uniform float dim, hud;\n"
-    "uniform vec2 cols;\n"
-    "varying vec2 pic;\n"
-    "void main() {\n"
-    "    if (pic.x < cols.x || pic.x >= cols.y || pic.y < hud) discard;\n"
-    "    gl_FragColor = vec4(0.0, 0.0, 0.0, dim * texture2D(stage, pic / vec2(320.0, 240.0)).r);\n"
     "}\n";
 
 // Heat shimmer: what is drawn so far (scene, rows bottom up), each point
@@ -244,15 +231,13 @@ static bool init_gl(void)
     if (ready_gl || failed) return ready_gl;
     failed = true;                  // until it works
     if (!(prog_part = program(vs_part, fs_part)) || !(prog_mist = program(vs_pic, fs_mist)) ||
-        !(prog_flash = program(vs_pic, fs_flash)) || !(prog_dim = program(vs_pic, fs_dim)) ||
-        !(prog_heat = program(vs_pic, fs_heat))) {
+        !(prog_flash = program(vs_pic, fs_flash)) || !(prog_heat = program(vs_pic, fs_heat))) {
         fprintf(stderr, "life: no stage life (its shaders didn't build)\n");
         return false;
     }
     sampler(prog_part, "stage", 1);
     sampler(prog_mist, "noise", 0); sampler(prog_mist, "stage", 1);
     sampler(prog_flash, "stage", 1);
-    sampler(prog_dim, "stage", 1);
     sampler(prog_heat, "scene", 0); sampler(prog_heat, "stage", 1); sampler(prog_heat, "noise", 2);
     make_noise();
     p_glUseProgram(0);
@@ -306,7 +291,7 @@ static void mist(bool front)
     p_glUniform3f(p_glGetUniformLocation(prog_mist, "colour"), (s->mist >> 16 & 255) / 255.0f,
                   (s->mist >> 8 & 255) / 255.0f, (s->mist & 255) / 255.0f);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "t"), (GLfloat)fmod(fr.t, 10000.0));
-    p_glUniform1f(p_glGetUniformLocation(prog_mist, "cam"), fr.air_cam);
+    p_glUniform1f(p_glGetUniformLocation(prog_mist, "cam"), fr.cam);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "wind"), (GLfloat)s->wind);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "haze"), s->haze / 100.0f);
     p_glUniform1f(p_glGetUniformLocation(prog_mist, "mist"), s->ground_mist / 100.0f);
@@ -364,7 +349,7 @@ static void heat(void)
     p_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
     use(prog_heat);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "t"), (GLfloat)fmod(fr.t, 10000.0));
-    p_glUniform1f(p_glGetUniformLocation(prog_heat, "cam"), fr.air_cam);
+    p_glUniform1f(p_glGetUniformLocation(prog_heat, "cam"), fr.cam);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "top"), (GLfloat)fr.s->horizon - 50);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "bottom"), ground);
     p_glUniform1f(p_glGetUniformLocation(prog_heat, "amount"), 1.1f * strength() * fr.level);
@@ -387,17 +372,8 @@ void life_gl_back(void)
         use(prog_flash);
         p_glUniform1f(p_glGetUniformLocation(prog_flash, "flash"), 0.9f * fr.flash * fr.level * strength());
         p_glUniform1f(p_glGetUniformLocation(prog_flash, "ground"), ground);
-        p_glUniform1f(p_glGetUniformLocation(prog_flash, "hud"), (GLfloat)game.hud_rows);
         p_glEnable(GL_BLEND);
         p_glBlendFunc(GL_ONE, GL_ONE);
-        draw_whole();
-    }
-    if (fr.dim > 0) {
-        use(prog_dim);
-        p_glUniform1f(p_glGetUniformLocation(prog_dim, "dim"), 0.55f * fr.dim * fr.level * strength());
-        p_glUniform1f(p_glGetUniformLocation(prog_dim, "hud"), (GLfloat)game.hud_rows);
-        p_glEnable(GL_BLEND);
-        p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         draw_whole();
     }
     p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
