@@ -23,6 +23,15 @@ int announcer_call(uint16_t sound);
 // After each frame: combo names the game shows but doesn't say (KI2).
 void announcer_frame(void);
 
+// For the names shown on screen (words.h). A line by its file name without
+// .wav ("killer"), -1 if there is none; and a line's name.
+int announcer_line(const char *name);
+const char *announcer_line_name(int line);
+// The line the voice says for a combo the game names with its line `own`
+// (one of its own ten names, for 3 to 12+ hits), `hits` long, when that is
+// another name; -1 when it is the game's own.
+int announcer_says_instead(int own, int hits);
+
 // A line's sound: mono, at `rate` Hz, NULL if the pack doesn't have it.
 const int16_t *announcer_clip(int line, uint32_t *len, uint32_t *rate);
 int announcer_gain(void);       // percent

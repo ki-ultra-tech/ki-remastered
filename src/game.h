@@ -21,6 +21,18 @@ typedef struct {
     int fog;                    // 0-100: a bank of mist high over the stage, above the fighters' heads
 } stage_life_t;
 
+// A letter for spelling the names of combos the game has no picture of
+// (words.h), cut from its pictures of the names it has: rectangles
+// [x0, x1) x [y0, y1) of picture `picture` (as combo_word_names), each put
+// at dx, dy in the letter, in order; the next letter starts `advance`
+// pixels on.
+typedef struct { uint8_t picture, x0, y0, x1, y1, dx, dy; } letter_piece_t;
+typedef struct {
+    char c;
+    int advance;
+    letter_piece_t piece[6];    // up to the first with x1 = 0
+} combo_letter_t;
+
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
     const char *rom;            // boot ROM file name
@@ -92,6 +104,16 @@ typedef struct {
     // by subtracting a run with them taken out): the pack's are levelled to
     // it. 0 leaves them as they are.
     uint16_t announcer_level;
+    // The names of combos on screen (words.h): the game draws each as one
+    // picture from a bank, which starts combo_words_off bytes on from where
+    // the RAM word at combo_words points, with the word combo_words_head,
+    // then a 32-bit offset from it per picture, the first not one's.
+    // combo_word_names: the announcer's line (announcer.h) each picture
+    // shows, up to the first NULL. combo_letters: an alphabet cut from them.
+    uint32_t combo_words, combo_words_off, combo_words_head;
+    const char *combo_word_names[16];
+    const combo_letter_t *combo_letters;
+    int combo_letters_n;
     // What a combo breaker earns (KI1: the spark on the life bar, KI2: the
     // super meter), same step as health: training mode keeps it at least at
     // power_full. power_name names the menu row.

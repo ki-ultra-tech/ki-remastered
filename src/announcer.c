@@ -200,6 +200,23 @@ static int say(int line, int own, bool recorded)
     return line != own ? say(own, own, recorded) : -1;
 }
 
+int announcer_line(const char *name)
+{
+    for (int i = 0; name && i < NLINES; i++)
+        if (!strcmp(line_names[i], name)) return i;
+    return -1;
+}
+
+const char *announcer_line_name(int line) { return line >= 0 && line < NLINES ? line_names[line] : NULL; }
+
+int announcer_says_instead(int own, int hits)
+{
+    if (!on || own < L_TRIPLE || own > L_KILLER) return -1;
+    if (own < L_KILLER ? hits != own + 3 : hits < 12 || hits >= 99) return -1;
+    int line = name_for(own, hits);
+    return line != own && clips[line].pcm ? line : -1;     // without its file, the game's name
+}
+
 int announcer_call(uint16_t sound)
 {
     if (!on || !sound) return -1;

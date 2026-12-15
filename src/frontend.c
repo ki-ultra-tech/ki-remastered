@@ -7,6 +7,7 @@
 #include "config.h"
 #include "controller_labels.h"
 #include "fx.h"
+#include "words.h"
 #include "ide.h"
 #include "machine.h"
 #include "mem.h"
@@ -1227,6 +1228,7 @@ static void menu_change(int dir)
             cfg.announcer_names = names[c];
             cfg.announcer_lines = c >= 2;
             if (!announcer_load() && cfg.announcer_pack) osd_message("No announcer lines found: see docs/announcer-voice-pack.md");
+            words_init();
             break;
         }
         case S_DISK:

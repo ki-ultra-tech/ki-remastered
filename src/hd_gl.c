@@ -3,6 +3,7 @@
 #include "gl_funcs.h"
 #include "png.h"
 #include "third_party/stb_image.h"
+#include "words.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,9 @@ static art_t *slot(uint64_t hash)
 // The art and its palette from the pack; false if missing.
 static bool load(uint64_t hash, bool backdrop, uint8_t **rgba, uint16_t **ref, int *w, int *h)
 {
+    // a combo's name spelt from the game's letters: pieced from their art
+    int made = backdrop ? -1 : words_art(hash, hd_pack_dir(), rgba, ref, w, h);
+    if (made >= 0) return made;
     char path[1200];
     snprintf(path, sizeof path, "%s/%s%016llx.png", hd_pack_dir(), backdrop ? "bg_" : "", (unsigned long long)hash);
     int n;

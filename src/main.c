@@ -39,6 +39,7 @@
 #include "sprites.h"
 #include "fx.h"
 #include "hd.h"
+#include "words.h"
 #include "video.h"
 #include "version.h"
 
@@ -348,6 +349,7 @@ void to_rgb(uint32_t *dst)
             uint32_t r = (p & 31), g = (p >> 5) & 31, b = (p >> 10) & 31;
             dst[y * 320 + x] = (r << 19 | (r >> 2) << 16) | (g << 11 | (g >> 2) << 8) | (b << 3 | b >> 2);
         }
+    hd_words_native(dst);       // combo names the announcer says differently (words.h)
 }
 
 static void save_ppm(const char *path)
@@ -894,6 +896,7 @@ int main(int argc, char **argv)
         if (!hd_init(pack)) fprintf(stderr, "hd: no HD sprites for %s\n", game.title);
     }
     fx_init();                              // glow and soft shadows, if chosen
+    words_init();                           // combo names as the voice pack says them
     if (getenv("KI2_LOAD_MODULE")) {        // testing: a module built by hand
         char err[512];
         if (!rec_build_load_file(getenv("KI2_LOAD_MODULE"), err, sizeof err)) fprintf(stderr, "%s\n", err);

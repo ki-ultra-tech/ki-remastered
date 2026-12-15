@@ -5,9 +5,10 @@ Instinct's, taken from your own copy of that game. By default the game's
 own lines stay as they are for every combo the arcade names, and the pack
 adds the 2013 game's new names for long combos: Insane, Beastly, Crazy and
 Godlike. It can also replace every line, or follow the 2013 game's names
-all the way (Triple, Quad, Solid ... Godlike). UltraCombo 2 shows combo
-names without saying them; with a pack, they are said. Off by default, and
-the emulation is the same with it on or off.
+all the way (Triple, Quad, Solid ... Godlike). In UltraCombo the name on
+screen changes to match, in the game's own lettering. UltraCombo 2 shows
+combo names without saying them; with a pack, they are said. Off by
+default, and the emulation is the same with it on or off.
 
 ## Using it
 
@@ -74,6 +75,28 @@ or the pack's file for that name with `all`. The 2013 game's "Basic" (2
 hits) isn't used: the arcade games call nothing under 3 hits. The game
 stutters "C-C-C-Combo breaker" by calling it four times; the pack plays its
 file once, so put the whole line in it.
+
+## Names on screen
+
+In UltraCombo, when the pack says a name the game wouldn't (Insane,
+Beastly, Crazy and Godlike, or with `2013` names such as Solid), the name
+the game shows with the hit count is that name too. There is nothing to
+set: it follows the announcer setting, for each line the pack has a file
+for. Where the pack says the game's own name, the game's picture stays.
+
+The new names are made from the game's own pictures of names, with the
+same letters and colours: a name the game has a picture of (Master,
+Awesome, King ...) is drawn from that picture, and the others are spelt
+with letters cut from them (the E of Killer, the G of King, and so on).
+C, D, Y and Z are pieced together from parts of other letters. The game
+has no Q or X, so the `2013` names Quad and Extreme keep the game's own
+name on screen (Super, Monster).
+
+With HD sprites on (`video.hd_sprites`), the name is drawn in HD, pieced
+the same way from your art pack's pictures of the game's names; without
+them, or if the art pack lacks one of those pictures, it is drawn at the
+game's resolution. The flash and the shrinking at the end are the game's,
+over the new name.
 
 ## Getting the 2013 lines from your own copy
 
@@ -145,6 +168,19 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   Ultra and Combo breaker. `announcer_frame()` reads the combo display
   after each frame and says the name in the frame the game would call it,
   unless the game's sound is muted then.
+- The names on screen (`words.c`) are a change to what is drawn only. The
+  HD renderer (`hd.c`) already sees each of the blitter's draws: when one
+  is a picture from the game's bank of names (profile `combo_words`), and
+  the pack says another name for that player's hit count
+  (`announcer_says_instead()`), it erases the game's picture and draws the
+  name in its place, centred where the game's was. The letters are a table
+  in the profile (`combo_letters`): for each letter, the parts of which
+  picture it is cut from. At the game's resolution the name is written
+  into the picture after the frame is drawn (`hd_words_native()`): pixels
+  that later draws blended over, such as the flash as the name comes up,
+  are blended again over the new name. In HD, `hd_gl.c` loads the art of a
+  spelt name from `words_art()`, which pieces it from the pack's PNGs of
+  the pictures the letters came from.
 - The stand-in and the line are not in save states. They are kept beside
   the last few checkpoints, so run-ahead, rollback and rewind pick them up
   again; loading any other state drops them, and the board's own sound
@@ -158,6 +194,10 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
 - Only the calls in the table are covered. UltraCombo 2's other combo
   messages, shown with their own text, keep the game's sound.
 - In netplay each side hears its own pack; nothing is sent.
+- Names on screen only in UltraCombo (the first game's L1.5D, whose bank
+  of names is known). In UltraCombo 2 the names stay the game's. Quad and
+  Extreme can't be spelt (no Q or X).
+- During an Ultra the game's name is left alone.
 - If a replaced call falls on a frame that run-ahead or a rollback runs
   again, from a state older than the last few checkpoints, the game's own
   line can be heard for that call.
@@ -180,6 +220,16 @@ each line, so each call can be told apart in a recording.
   off, with silent WAVs and with tones: the pack-off and silent runs differ
   only where the game's lines were, the tone and silent ones only at the
   pack's lines.
+- Names on screen: a headless run with `KI2_HD=PACK KI2_HD_SHOT=F,...`
+  writes those frames in HD (`hd_<F>.png`) and at the game's resolution
+  (`frame_<F>.ppm`); without a pack, `--headless F` writes the last frame
+  (`frame_last.ppm`, in the working folder). Poke 10, 12, 18 and 1e hits
+  (hex) for Insane, Beastly, Crazy and Godlike, and use the second
+  player's display (`F:87b63:HITS,F:87b62:89`) as well: the names are
+  centred on each player's side. Check the frames as the name comes up (the flash, about
+  20 frames) and as it shrinks away. The regression hash must not change
+  with `video.hd_sprites` on or off. These frames are the game's art:
+  never commit them.
 - Run-ahead: a headless run with `--runahead 2` should give the same audio
   as one without, when the speculative frames' audio is thrown away as the
   program does.

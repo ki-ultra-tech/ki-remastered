@@ -23,6 +23,36 @@ static const stage_life_t ki1_life[] = {
     {  20, { { LIFE_EMBERS, 90 }, { LIFE_ASH, 30 } },      5, 0xff7830,  30,  25, 160, true,  false,  0 }, // the ring over lava
 };
 
+// The pictures of combo names (words.h), in the bank's order (v1.5d).
+enum { W_TRIPLE, W_SUPER, W_HYPER, W_MASTER, W_MONSTER, W_BRUTAL, W_KING, W_BLASTER, W_AWESOME, W_AWESOME2,
+       W_KILLER, W_KILLER2 };
+
+// Letters cut from them to spell the 2013 game's names the game has no
+// picture of: column ranges of whole letters (each with its shadow), and
+// C, D and Z pieced together from parts of others. Q and X can't be.
+static const combo_letter_t ki1_letters[] = {
+    { 'A', 18, { { W_MASTER, 21, 0, 39, 13, 0, 0 } } },
+    { 'B', 17, { { W_BRUTAL, 0, 0, 17, 13, 0, 0 } } },
+    { 'C', 19, { { W_KING, 43, 0, 53, 13, 0, 0 },           // G without its bar and the stem under it
+                 { W_KING, 53, 0, 62, 4, 10, 0 }, { W_KING, 59, 4, 62, 5, 16, 4 }, { W_KING, 53, 9, 62, 13, 10, 9 } } },
+    { 'D', 19, { { W_BRUTAL, 0, 0, 6, 3, 0, 0 },            // B's stem and the ends of its bars, then O's right half
+                 { W_BRUTAL, 0, 3, 4, 9, 0, 3 }, { W_BRUTAL, 0, 9, 6, 13, 0, 9 }, { W_AWESOME, 87, 0, 98, 13, 6, 0 } } },
+    { 'E', 16, { { W_KILLER, 54, 0, 70, 13, 0, 0 } } },
+    { 'G', 19, { { W_KING, 43, 0, 62, 13, 0, 0 } } },
+    { 'I', 8,  { { W_KILLER, 17, 0, 25, 13, 0, 0 } } },
+    { 'K', 17, { { W_KILLER, 0, 0, 17, 13, 0, 0 } } },
+    { 'L', 15, { { W_KILLER, 25, 0, 40, 13, 0, 0 } } },
+    { 'N', 18, { { W_KING, 25, 0, 43, 13, 0, 0 } } },
+    { 'O', 21, { { W_AWESOME, 77, 0, 98, 13, 0, 0 } } },
+    { 'R', 18, { { W_KILLER, 70, 0, 88, 13, 0, 0 } } },
+    { 'S', 17, { { W_MASTER, 39, 0, 56, 13, 0, 0 } } },
+    { 'T', 16, { { W_MASTER, 56, 0, 72, 13, 0, 0 } } },
+    { 'Y', 18, { { W_HYPER, 17, 1, 35, 13, 0, 1 }, { W_HYPER, 17, 0, 34, 1, 0, 0 } } },   // not P's corner
+    { 'Z', 16, { { W_KILLER, 54, 0, 70, 2, 0, 0 },          // E's top arm, K's arm twice down, L's foot
+                 { W_KILLER, 58, 2, 69, 4, 2, 2 }, { W_KILLER, 6, 0, 17, 4, 5, 2 }, { W_KILLER, 7, 1, 17, 4, 0, 6 },
+                 { W_KILLER, 25, 9, 40, 13, 0, 9 } } },
+};
+
 const game_t game_ki1 = {
     .id = "ki1",
     .title = "Killer Instinct",
@@ -62,6 +92,13 @@ const game_t game_ki1 = {
     .combo_display = 0x87b60, .combo_hits = 0x87b39, .combo_quiet = 0x88524, .combo_ultra = 0x89f12,
     .sound_mute = { 0x8f5e2, 0x86244 }, .combo_call_at = 136, .announcer_level = 1050,
     .combo_sounds = { 0x14d6, 0x14d9, 0x14da, 0x14e0, 0x14dc, 0x14e6, 0x14e4, 0x14dd, 0x14e2, 0x14e8, 0x14ea, 0x14ee },
+    // the names' pictures, found by following the draw of KILLER at 12 hits
+    // back from the blitter (v1.5d): the bank holds ULTRA, BREAKER! and
+    // more after them
+    .combo_words = 0x90184, .combo_words_off = 0x7504, .combo_words_head = 0x0013000e,
+    .combo_word_names = { "triple", "super", "hyper", "master", "monster", "brutal", "king", "blaster",
+                          "awesome", "awesome", "killer", "killer" },
+    .combo_letters = ki1_letters, .combo_letters_n = sizeof ki1_letters / sizeof ki1_letters[0],
     .vars = 0x880000, .vars_len = 0x10000,
     // found by recording which code wrote each pixel of a fight frame (v1.5d)
     .blit = 0x880107a8, .blit_op = 0x3c108800, .blit_palette = 0x90000,
