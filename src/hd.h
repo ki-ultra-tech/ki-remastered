@@ -99,6 +99,25 @@ int hd_draws(hd_draw_t *out, int max);
 // 0 if that isn't a shadow's darkening.
 int hd_darkening(uint16_t under, uint16_t after);
 
+// Why a pixel of the picture still shows as the game drew it in the HD
+// frame: what still needs art or code (KI2_HD_NATIVE, docs/hd-coverage.md).
+enum {
+    HD_WHY_UNWATCHED = 1,       // nothing watched drew it: the game drew it some other way
+    HD_WHY_SPRITE_UNKNOWN,      // a sprite or letter the pack's index doesn't have
+    HD_WHY_SPRITE_NO_ART,       // a sprite or letter whose art isn't in the pack
+    HD_WHY_SPRITE_MODE,         // a sprite drawn in a way that isn't redrawn in HD
+    HD_WHY_SHADOW,              // a shadow that isn't over a backdrop
+    HD_WHY_DRAWN_OVER,          // something unwatched drew over a sprite
+    HD_WHY_LAYER_NO_ART,        // a backdrop or picture whose art isn't in the pack
+    HD_WHY_LAYER_CHANGED,       // a backdrop's or picture's pixel changed after it was drawn
+    HD_WHY_EDGE,                // the edge of HD art
+    HD_WHY_N
+};
+const char *hd_why_name(int why);
+// While why (320x240) is set, hd_prepare notes there why each pixel would
+// show as the game drew it. NULL stops.
+void hd_explain(uint8_t *why);
+
 // The movies' frames likely to be shown next (their art: w x h), to load
 // ahead. Returns how many.
 int hd_upcoming(uint64_t *hash, int *w, int *h, int max);
@@ -122,3 +141,10 @@ void hd_gl_layer_shadows(bool on);
 // to a PNG (needs a GL context: video_open_offscreen). Loads all art at once
 // from then on (KI2_HD_SHOT=F1,F2,... in headless runs).
 bool hd_gl_shot(const char *path, int w, int h);
+// Tests: the pixels of the picture that still show as the game drew it in
+// the HD frame (KI2_HD_NATIVE=F1,F2,... in headless runs). The frame is
+// drawn twice more with the picture swapped for two flat colours, and a
+// pixel that comes out different is the game's own. Writes path (a 640x480
+// PNG: the picture dimmed, those pixels coloured by why) and counts them by
+// why in count[HD_WHY_N].
+bool hd_gl_native(const char *path, int *count);

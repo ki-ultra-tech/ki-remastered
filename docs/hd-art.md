@@ -79,5 +79,7 @@ fades, flashes and costumes still show.
 - Headless: `KI2_HD=PACK` draws from a pack anywhere, `KI2_HD_SHOT=F1,F2,...`
   writes `hd_<F>.png` at 3840x2160, `KI2_HD_WAIT=1` loads all art at once,
   `KI2_HD_STATS=1` prints how much was drawn in HD.
+- `KI2_HD_NATIVE=F1,F2,...` shows what still isn't drawn in HD on those
+  frames, and why ([hd-coverage.md](hd-coverage.md)).
 - Packs, extracted sprites and HD screenshots are the games' art: never
   commit them.

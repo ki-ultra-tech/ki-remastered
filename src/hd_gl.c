@@ -1,6 +1,7 @@
 // HD sprites and backdrops, the OpenGL side: loading the art and drawing it (see hd.h).
 #include "hd.h"
 #include "gl_funcs.h"
+#include "mem.h"
 #include "png.h"
 #include "third_party/stb_image.h"
 #include <stdio.h>
@@ -46,6 +47,7 @@ static int nitems;
 static hd_backdrop_t bds[HD_MAX_LAYERS];
 static int nbd;
 static bool bd_ready[HD_MAX_LAYERS];
+static uint8_t *why;                // hd_gl_native: why each pixel shows as the game drew it
 
 static art_t *slot(uint64_t hash)
 {
@@ -567,7 +569,10 @@ bool hd_gl_prepare(uint32_t *picture)
     // a layer whose art isn't there yet shows as the game drew it: nothing
     // else draws over it either
     for (int p = 0; p < 320 * 240 && nready < nbd; p++)
-        if (bd_mask[p] && !bd_ready[bd_mask[p] - 1]) bd_mask[p] = 0;
+        if (bd_mask[p] && !bd_ready[bd_mask[p] - 1]) {
+            if (why) why[p] = HD_WHY_LAYER_NO_ART;
+            bd_mask[p] = 0;
+        }
     if (nready) {
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, tex_mask);
@@ -766,44 +771,110 @@ void hd_gl_draw(void)
 
 void hd_gl_layer_shadows(bool on) { layer_shadows = on; }
 
+// An offscreen framebuffer of w x h to draw into, bound (false: none).
+static bool offscreen(GLuint *fbo, GLuint *tex, int w, int h)
+{
+    *tex = texture(GL_NEAREST);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    p_glGenFramebuffers(1, fbo);
+    p_glBindFramebuffer(GL_FRAMEBUFFER, *fbo);
+    p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *tex, 0);
+    return p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+static void offscreen_end(GLuint fbo, GLuint tex)
+{
+    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    p_glDeleteFramebuffers(1, &fbo);
+    p_glDeleteTextures(1, &tex);
+}
+
+// The picture (xrgb 320x240) with the HD art over it, 4:3 in the middle of
+// the bound w x h framebuffer, read into px (bottom row first).
+static void render(const uint32_t *pic, int w, int h, uint32_t *px)
+{
+    int vh = h, vw = h * 4 / 3;
+    if (vw > w) { vw = w; vh = w * 3 / 4; }
+    p_glViewport(0, 0, w, h);
+    p_glClearColor(0, 0, 0, 1);
+    p_glClear(GL_COLOR_BUFFER_BIT);
+    p_glViewport((w - vw) / 2, (h - vh) / 2, vw, vh);
+    static const GLfloat quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, tex_pic);
+    p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_BGRA, GL_UNSIGNED_BYTE, pic);
+    p_glUseProgram(prog_copy);
+    p_glDisable(GL_BLEND);
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    p_glEnableVertexAttribArray(0);
+    p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    hd_gl_draw();
+    p_glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
+}
+
 bool hd_gl_shot(const char *path, int w, int h)
 {
     static uint32_t pic[320 * 240];
     if (!hd_gl_init()) return false;
     wait_load = true;               // every sprite's art, now
     hd_gl_prepare(pic);
-    GLuint fbo, tex = texture(GL_NEAREST);
-    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    p_glGenFramebuffers(1, &fbo);
-    p_glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-    bool ok = p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    GLuint fbo, tex;
+    bool ok = offscreen(&fbo, &tex, w, h);
     if (ok) {
-        int vh = h, vw = h * 4 / 3;
-        if (vw > w) { vw = w; vh = w * 3 / 4; }
-        p_glViewport(0, 0, w, h);
-        p_glClearColor(0, 0, 0, 1);
-        p_glClear(GL_COLOR_BUFFER_BIT);
-        p_glViewport((w - vw) / 2, (h - vh) / 2, vw, vh);
-        static const GLfloat quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
-        p_glActiveTexture(GL_TEXTURE0);
-        p_glBindTexture(GL_TEXTURE_2D, tex_pic);
-        p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 240, GL_BGRA, GL_UNSIGNED_BYTE, pic);
-        p_glUseProgram(prog_copy);
-        p_glDisable(GL_BLEND);
-        p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
-        p_glEnableVertexAttribArray(0);
-        p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        hd_gl_draw();
         uint32_t *px = malloc((size_t)w * h * 4), *flip = malloc((size_t)w * h * 4);
-        p_glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
+        render(pic, w, h, px);
         for (int y = 0; y < h; y++) memcpy(&flip[(size_t)y * w], &px[(size_t)(h - 1 - y) * w], (size_t)w * 4);
         ok = png_write(path, flip, w, h);
         free(px);
         free(flip);
     }
-    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    p_glDeleteFramebuffers(1, &fbo);
-    p_glDeleteTextures(1, &tex);
+    offscreen_end(fbo, tex);
     return ok;
+}
+
+bool hd_gl_native(const char *path, int *count)
+{
+    static const uint32_t colour[HD_WHY_N] = {
+        0, 0xff0000, 0x0078ff, 0x00dcff, 0x00ff00, 0x8080ff, 0xff8000, 0xffdc00, 0xff00ff, 0xffffff,
+    };
+    static const uint32_t key[2] = { 0x01fe03, 0xfd0bf9 };     // far apart in every colour
+    static uint32_t pic[320 * 240], flat[320 * 240], px[2][640 * 480], out[640 * 480];
+    static uint8_t w[320 * 240];
+    memset(count, 0, sizeof(int) * HD_WHY_N);
+    if (!hd_gl_init()) return false;
+    wait_load = true;
+    why = w;
+    hd_explain(w);
+    hd_gl_prepare(pic);
+    hd_explain(why = NULL);
+    GLuint fbo, tex;
+    bool ok = offscreen(&fbo, &tex, 640, 480);
+    for (int s = 0; ok && s < 2; s++) {
+        for (int p = 0; p < 320 * 240; p++) flat[p] = key[s];
+        render(flat, 640, 480, px[s]);
+    }
+    offscreen_end(fbo, tex);
+    if (!ok) return false;
+    const uint16_t *f = video_base();
+    for (int y = 0; y < 240; y++)
+        for (int x = 0; x < 320; x++) {
+            int p = y * 320 + x, d = 0, span = 0;
+            uint32_t a = px[0][(479 - 2 * y) * 640 + 2 * x + 1], b = px[1][(479 - 2 * y) * 640 + 2 * x + 1];
+            for (int c = 0; c < 24; c += 8) {
+                d += abs((int)(a >> c & 255) - (int)(b >> c & 255));
+                span += abs((int)(key[0] >> c & 255) - (int)(key[1] >> c & 255));
+            }
+            // more than half the game's pixel shows, and isn't black
+            bool native = 2 * d > span && ((pic[p] >> 16 & 255) > 24 || (pic[p] >> 8 & 255) > 24 || (pic[p] & 255) > 24);
+            uint16_t v = f[p];
+            uint32_t rgb[3] = { (v & 31) * 255u / 31, (v >> 5 & 31) * 255u / 31, (v >> 10 & 31) * 255u / 31 }, o = 0;
+            for (int c = 0; c < 3; c++) {
+                uint32_t k = colour[w[p]] >> (16 - 8 * c) & 255;
+                o |= (native ? (rgb[c] + 2 * k) / 3 : rgb[c] * 2 / 5) << (16 - 8 * c);
+            }
+            if (native) count[w[p]]++;
+            out[2 * y * 640 + 2 * x] = out[2 * y * 640 + 2 * x + 1] = o;
+            out[(2 * y + 1) * 640 + 2 * x] = out[(2 * y + 1) * 640 + 2 * x + 1] = o;
+        }
+    return png_write(path, out, 640, 480);
 }

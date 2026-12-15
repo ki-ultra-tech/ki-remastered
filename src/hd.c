@@ -868,6 +868,32 @@ bool hd_enabled(void) { return on && *pack; }
 bool hd_watching(void) { return on; }
 const char *hd_pack_dir(void) { return pack; }
 
+static uint8_t *why;
+
+void hd_explain(uint8_t *w) { why = w; }
+
+const char *hd_why_name(int w)
+{
+    static const char *names[HD_WHY_N] = {
+        "", "unwatched", "sprite not in the pack", "sprite without art", "sprite mode",
+        "shadow", "drawn over", "layer without art", "layer changed", "edge",
+    };
+    return w > 0 && w < HD_WHY_N ? names[w] : "";
+}
+
+/* Why each pixel would show as the game drew it, from the last watched
+   draw there (hd_explain); hd_prepare refines the backdrops' pixels. */
+static void explain(const uint8_t *last, const uint8_t *cover, const bool *hd, const index_t *const *ixs)
+{
+    for (int p = 0; p < 320 * 240; p++) {
+        int i = last[p] - 1;
+        if (i < 0) { why[p] = shown.bd_layer[p] ? HD_WHY_EDGE : HD_WHY_UNWATCHED; continue; }
+        const draw_t *d = &shown.d[i];
+        why[p] = cover[p] == 255 ? HD_WHY_DRAWN_OVER : hd[i] ? HD_WHY_EDGE : d->darkens ? HD_WHY_SHADOW :
+                 !d->plain && !d->text ? HD_WHY_SPRITE_MODE : ixs[i] ? HD_WHY_SPRITE_NO_ART : HD_WHY_SPRITE_UNKNOWN;
+    }
+}
+
 static uint32_t xrgb(uint16_t p)
 {
     uint32_t r = (p & 31), g = (p >> 5) & 31, b = (p >> 10) & 31;
@@ -955,6 +981,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                 cover[p] = 0;
             }
     }
+    if (why) explain(last, cover, hd, ixs);
     // erase the HD ones, last first: what was under each comes back
     for (int i = n - 1; i >= 0; i--) {
         if (!hd[i]) continue;
@@ -982,6 +1009,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         bool same = k[p] == shown.bd[p] || (L && bds[L - 1].kind == HD_PICTURE && near555(k[p], shown.bd[p], 1));
         bd_mask[p] = *nbd && same ? (uint8_t)L : 0;
         gone[p] = L && !same;
+        if (why && gone[p] && !last[p]) why[p] = HD_WHY_LAYER_CHANGED;
     }
     // where something unwatched has drawn over a picture, its art round
     // there still has the picture's edges (the warning screen's letters
