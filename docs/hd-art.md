@@ -58,12 +58,26 @@ pack at full resolution, in the game's order, so what the game drew over it
 still covers it. The palette at the time of the draw recolours the art, so
 fades, flashes and costumes still show.
 
+### Combo names
+
+Killer Instinct's combo names (Triple to Killer, Ultra, and the names an
+[announcer voice pack](announcer-voice-pack.md#names-on-screen) adds) are
+chrome letters 13 pixels tall, which upscalers make lumpy and jagged. They
+don't use the pack: the first time each is shown, its art is made from its
+own pixels, in the colours it is drawn in, with two of Hyllian's pixel-art
+scalers (MIT, ported from the GLSL in `shaders/xbr/`): xBR level 2 for its
+outline (straight edges and sharp corners) and Super-xBR for the shading
+inside it, at 8 times the size, lightly sharpened. That takes under a
+tenth of a second on the loader thread; until then the name is drawn at
+the game's resolution.
+
 | Area | Files |
 |---|---|
 | Watching the drawing routines, their formats, extraction | `src/sprites.c`, `src/sprites.h` |
 | The routines' addresses, per game | `src/game.h`, `src/game_ki1.c`, `src/game_ki2.c` |
 | Draw lists, erasing, backdrops, stills, the `todo` folder | `src/hd.c`, `src/hd.h` |
 | Loading art on a worker thread and drawing it with OpenGL | `src/hd_gl.c` |
+| The combo names' art | `src/words.c` (which draws are names), `src/xbr.c` (the scalers) |
 | Making a pack | `tools/upscale.py`, `tools/sprites.py` |
 | Setting | `src/config.c` (`video.hd_sprites`), `src/main.c` |
 

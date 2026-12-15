@@ -5,14 +5,13 @@
 #include "game.h"
 #include "hd.h"
 #include "mem.h"
-#include "third_party/stb_image.h"
+#include "xbr.h"
 #include <ctype.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define MAX_PICS 16                 // as combo_word_names
-#define MAX_WORDS 32
+#define MAX_WORDS 64                // names of each bank seen, the game's own included
 #define MAX_PIECES 64
 
 typedef struct { int pic, x0, y0, x1, y1, dx, dy; } piece_t;   // dx, dy: in the name
@@ -20,10 +19,10 @@ typedef struct { int pic, x0, y0, x1, y1, dx, dy; } piece_t;   // dx, dy: in the
 // A name to show, made once for each bank it is made from. Never freed:
 // hd_gl.c's loader reads them.
 typedef struct {
-    int line;
+    int line;                       // the announcer's; -1 - picture: the game's own name
     uint32_t bank;
+    uint16_t pal[128];              // the colours it was first drawn in (its HD art's)
     bool none;                      // it can't be shown
-    bool spelt;
     word_t w;
     int npieces;
     piece_t piece[MAX_PIECES];
@@ -40,6 +39,14 @@ static int ncache;
 bool words_wanted(void)
 {
     return announcer_on() && cfg.announcer_names != 0 && game.combo_words && game.combo_display;
+}
+
+// Drawing art from a pack: then every name is drawn in HD from its own
+// pixels (xbr.h), the game's own too, not from the pack's art of it,
+// which is lumpy at 13 pixels tall.
+static bool lettering(void)
+{
+    return hd_enabled() && game.combo_words;
 }
 
 void words_init(void)
@@ -154,26 +161,39 @@ static bool spell(entry_t *e, const char *name, const uint32_t *at, int n)
         key[k + 14] = (uint8_t)(p->dx >> 8);
         k += 15;
     }
-    e->w = (word_t){ sprite_hash(key, k), w / 2, e->pic_oy[e->piece[0].pic], w, h, px };
-    e->spelt = true;
+    e->w = (word_t){ sprite_hash(key, k), w / 2, e->pic_oy[e->piece[0].pic], w, h, px, false };
+    return true;
+}
+
+static bool own(entry_t *e, int i, const uint32_t *at)
+{
+    if (!picture(e, i, at)) return false;
+    e->w = (word_t){ e->pic_hash[i], e->pic_ox[i], e->pic_oy[i], e->pic_w[i], e->pic_h[i], e->pic_px[i], false };
     return true;
 }
 
 // The game's own picture of the name if it has one, else the name spelt.
+// Its art's name is its own: the HD art is made from it (words_art).
 static bool make(entry_t *e, const uint32_t *at, int n)
 {
-    const char *name = announcer_line_name(e->line);
-    if (!name) return false;
-    for (int i = 0; i < n; i++)
-        if (!strcmp(game.combo_word_names[i], name)) {
-            if (!picture(e, i, at)) return false;
-            e->w = (word_t){ e->pic_hash[i], e->pic_ox[i], e->pic_oy[i], e->pic_w[i], e->pic_h[i], e->pic_px[i] };
-            return true;
-        }
-    return spell(e, name, at, n);
+    bool ok = false;
+    if (e->line < 0) {
+        ok = own(e, -1 - e->line, at);
+        e->w.same = true;
+    } else {
+        const char *name = announcer_line_name(e->line);
+        int i = 0;
+        while (name && i < n && strcmp(game.combo_word_names[i], name)) i++;
+        ok = name && (i < n ? own(e, i, at) : spell(e, name, at, n));
+    }
+    if (!ok) return false;
+    uint8_t key[16] = "lettered";
+    memcpy(key + 8, &e->w.hash, 8);
+    e->w.hash = sprite_hash(key, sizeof key);
+    return true;
 }
 
-static const entry_t *word_for(int line, uint32_t base, const uint32_t *at, int n)
+static const entry_t *word_for(int line, uint32_t base, const uint32_t *at, int n, const uint16_t *pal)
 {
     for (int i = 0; i < ncache; i++)
         if (cache[i].line == line && cache[i].bank == base) return &cache[i];
@@ -182,6 +202,7 @@ static const entry_t *word_for(int line, uint32_t base, const uint32_t *at, int 
     memset(e, 0, sizeof *e);
     e->line = line;
     e->bank = base;
+    memcpy(e->pal, pal, sizeof e->pal);
     e->none = !make(e, at, n);
     ncache++;
     return e;
@@ -189,17 +210,20 @@ static const entry_t *word_for(int line, uint32_t base, const uint32_t *at, int 
 
 const word_t *words_instead(const sprite_draw_t *s)
 {
-    if (!words_wanted() || s->mirrored || s->upside_down) return NULL;
+    bool swap = words_wanted(), clean = lettering();
+    if ((!swap && !clean) || s->mirrored || s->upside_down) return NULL;
     uint32_t base = 0, at[MAX_PICS];
     int n = bank(&base, at), pic = 0;
     while (pic < n && at[pic] != s->va - 0x88000000u) pic++;
     if (pic == n) return NULL;
     // whose combo it is: the display on that side of the screen
-    int p = s->x < 160 * 4096 ? 0 : 1, hits = ram2[game.combo_display + 2u * p + 1];
-    if (hits >= 13 && game.combo_ultra && (ram2[game.combo_ultra] | ram2[game.combo_ultra + 1]))
-        return NULL;                // the voice says Ultra instead
-    int line = announcer_says_instead(announcer_line(game.combo_word_names[pic]), hits);
-    const entry_t *e = line >= 0 ? word_for(line, base, at, n) : NULL;
+    int p = s->x < 160 * 4096 ? 0 : 1, hits = ram2[game.combo_display + 2u * p + 1], line = -1;
+    // (past 12 hits with an Ultra, the voice says Ultra instead)
+    if (swap && !(hits >= 13 && game.combo_ultra && (ram2[game.combo_ultra] | ram2[game.combo_ultra + 1])))
+        line = announcer_says_instead(announcer_line(game.combo_word_names[pic]), hits);
+    if (line < 0 && !clean) return NULL;
+    if (line < 0) line = -1 - pic;              // the game's own name, only drawn better
+    const entry_t *e = word_for(line, base, at, n, s->palette);
     return e && !e->none ? &e->w : NULL;
 }
 
@@ -207,74 +231,35 @@ const word_t *words_instead(const sprite_draw_t *s)
 /* HD art                                                            */
 /* ---------------------------------------------------------------- */
 
-// Does the piece have an opaque pixel at or next to (x, y)? Its art's soft
-// edges belong to it there; past them, they belong to the next letter.
-static bool own_edge(const entry_t *e, const piece_t *p, int x, int y)
-{
-    for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++) {
-            int u = x + dx, v = y + dy;
-            if (u >= p->x0 && u < p->x1 && v >= p->y0 && v < p->y1 && e->pic_px[p->pic][v * e->pic_w[p->pic] + u] != 255)
-                return true;
-        }
-    return false;
-}
-
-// s over d, both RGBA with straight alpha.
-static void over(uint8_t *d, const uint8_t *s)
-{
-    float sa = s[3] / 255.0f, da = d[3] / 255.0f * (1 - sa), a = sa + da;
-    if (sa <= 0) return;
-    for (int c = 0; c < 3; c++) d[c] = (uint8_t)((s[c] * sa + d[c] * da) / a + 0.5f);
-    d[3] = (uint8_t)(a * 255 + 0.5f);
-}
-
-int words_art(uint64_t hash, const char *pack, uint8_t **rgba, uint16_t **ref, int *w, int *h)
+int words_art(uint64_t hash, uint8_t **rgba, uint16_t **ref, int *w, int *h)
 {
     const entry_t *e = NULL;
     for (int i = 0; i < ncache && !e; i++)
-        if (cache[i].spelt && cache[i].w.hash == hash) e = &cache[i];
+        if (!cache[i].none && cache[i].w.hash == hash) e = &cache[i];
     if (!e) return -1;
+    // the name in the colours it was first drawn in, made big
+    const word_t *wd = &e->w;
+    uint8_t *small = calloc((size_t)wd->w * wd->h, 4);
     *rgba = NULL;
     *ref = NULL;
-    // the art of each picture it is made from, all upscaled the same
-    uint8_t *art[MAX_PICS] = { 0 };
-    int s = 0, ok = 1;
-    for (int i = 0; i < e->npieces && ok; i++) {
-        int pic = e->piece[i].pic, aw, ah, c;
-        if (art[pic]) continue;
-        char path[1200];
-        snprintf(path, sizeof path, "%s/%016llx.png", pack, (unsigned long long)e->pic_hash[pic]);
-        art[pic] = stbi_load(path, &aw, &ah, &c, 4);
-        if (!art[pic] || aw % e->pic_w[pic] || aw / e->pic_w[pic] != ah / e->pic_h[pic] || ah % e->pic_h[pic] ||
-            (s && aw / e->pic_w[pic] != s)) ok = 0;
-        else s = aw / e->pic_w[pic];
-        if (ok && !*ref) {          // the palette it was made with: the same for all of them
-            snprintf(path, sizeof path, "%s/%016llx.pal", pack, (unsigned long long)e->pic_hash[pic]);
-            FILE *f = fopen(path, "rb");
-            *ref = malloc(256);
-            if (!f || !*ref || fread(*ref, 1, 256, f) != 256) ok = 0;
-            if (f) fclose(f);
-        }
+    if (!small) return 0;
+    for (int i = 0; i < wd->w * wd->h; i++) {
+        if (wd->px[i] == 255) continue;
+        uint16_t v = e->pal[wd->px[i] & 127];
+        int c[3] = { v & 31, v >> 5 & 31, v >> 10 & 31 };
+        for (int k = 0; k < 3; k++) small[i * 4 + k] = (uint8_t)(c[k] << 3 | c[k] >> 2);
+        small[i * 4 + 3] = 255;
     }
-    int W = e->w.w * s, H = e->w.h * s;
-    if (ok && !(*rgba = calloc((size_t)W * H, 4))) ok = 0;
-    for (int i = 0; i < e->npieces && ok; i++) {
-        const piece_t *p = &e->piece[i];
-        int aw = e->pic_w[p->pic] * s;
-        for (int y = p->y0 * s; y < p->y1 * s; y++)
-            for (int x = p->x0 * s; x < p->x1 * s; x++)
-                if (own_edge(e, p, x / s, y / s))
-                    over(*rgba + ((size_t)(p->dy * s + y - p->y0 * s) * W + (size_t)(p->dx * s + x - p->x0 * s)) * 4,
-                         art[p->pic] + ((size_t)y * aw + x) * 4);
-    }
-    for (int i = 0; i < MAX_PICS; i++) stbi_image_free(art[i]);
-    if (!ok) {
+    *rgba = xbr_lettering(small, wd->w, wd->h);
+    free(small);
+    *ref = malloc(sizeof e->pal);
+    if (!*rgba || !*ref) {
         free(*rgba); free(*ref);
         *rgba = NULL; *ref = NULL;
         return 0;
     }
-    *w = W;
-    *h = H;
+    memcpy(*ref, e->pal, sizeof e->pal);
+    *w = wd->w * XBR_SCALE;
+    *h = wd->h * XBR_SCALE;
     return 1;
 }

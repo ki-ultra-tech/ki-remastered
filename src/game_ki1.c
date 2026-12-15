@@ -33,7 +33,8 @@ enum { W_TRIPLE, W_SUPER, W_HYPER, W_MASTER, W_MONSTER, W_BRUTAL, W_KING, W_BLAS
 static const combo_letter_t ki1_letters[] = {
     { 'A', 18, { { W_MASTER, 21, 0, 39, 13, 0, 0 } } },
     { 'B', 17, { { W_BRUTAL, 0, 0, 17, 13, 0, 0 } } },
-    { 'C', 19, { { W_KING, 43, 0, 53, 13, 0, 0 },           // G without its bar and the stem under it
+    { 'C', 19, { { W_KING, 43, 0, 53, 4, 0, 0 },            // G without its bar and the stem under it
+                 { W_KING, 43, 4, 52, 9, 0, 4 }, { W_KING, 43, 9, 53, 13, 0, 9 },   // (the bar ends in column 52)
                  { W_KING, 53, 0, 62, 4, 10, 0 }, { W_KING, 59, 4, 62, 5, 16, 4 }, { W_KING, 53, 9, 62, 13, 10, 9 } } },
     { 'D', 19, { { W_BRUTAL, 0, 0, 6, 3, 0, 0 },            // B's stem and the ends of its bars, then O's right half
                  { W_BRUTAL, 0, 3, 4, 9, 0, 3 }, { W_BRUTAL, 0, 9, 6, 13, 0, 9 }, { W_AWESOME, 87, 0, 98, 13, 6, 0 } } },

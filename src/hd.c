@@ -33,8 +33,8 @@ typedef struct {
     bool text;                      // a letter (palette: hd_item_t's)
     bool pic;                       // a picture in its own colours, pw x ph
     int pw, ph;
-    const word_t *word;             // a combo's name drawn instead (words.h): erased as the
-    float wx0, wy0, wx1, wy1;       // game's picture, and the name put here
+    const word_t *word;             // a combo's name drawn instead (words.h), or the same one
+    float wx0, wy0, wx1, wy1;       // drawn better: erased as the game's picture, put here
 } draw_t;
 
 #define NONE 0xffffffffu
@@ -1127,7 +1127,7 @@ static void swap_word(int i, const index_t *const *ixs, const bool *hd, int n, u
 void hd_words_native(uint32_t *picture)
 {
     int n = on ? shown.n : 0, i = 0;
-    while (i < n && !(shown.d[i].word && shown.d[i].after != NONE)) i++;
+    while (i < n && !(shown.d[i].word && !shown.d[i].word->same && shown.d[i].after != NONE)) i++;
     if (i == n) return;
     static uint16_t k[320 * 240];
     static uint8_t cover[320 * 240], last[320 * 240];
@@ -1141,7 +1141,7 @@ void hd_words_native(uint32_t *picture)
     }
     cover_map(cover, last, n, hd, ixs, f);
     for (; i < n; i++)
-        if (shown.d[i].word && ixs[i] && shown.d[i].after != NONE) swap_word(i, ixs, hd, n, k, cover);
+        if (shown.d[i].word && !shown.d[i].word->same && ixs[i] && shown.d[i].after != NONE) swap_word(i, ixs, hd, n, k, cover);
     for (int p = 0; p < 320 * 240; p++)
         if (k[p] != f[p]) picture[p] = xrgb(k[p]);
 }
@@ -1200,7 +1200,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
     }
     // names drawn instead whose art isn't in (yet): at the game's resolution
     for (int i = 0; i < n; i++)
-        if (shown.d[i].word && !hd[i] && ixs[i]) swap_word(i, ixs, hd, n, k, cover);
+        if (shown.d[i].word && !shown.d[i].word->same && !hd[i] && ixs[i]) swap_word(i, ixs, hd, n, k, cover);
     for (int p = 0; p < 320 * 240; p++) picture[p] = xrgb(k[p]);
     // where the picture (without the HD sprites) still shows a backdrop
     *nbd = on ? shown.nb : 0;
