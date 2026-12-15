@@ -350,6 +350,16 @@ and running the upscaler again adds them (`--backgrounds-only` does just
 that, in a minute or so). A few stages' animated skies are drawn as before.
 The shaded floors of Killer Instinct's other stages become smooth gradients.
 
+The attract mode's pictures are saved there the same way the first time
+they play: the title screens, the legal and warning screens, the intro and
+biography movies, the high-score backgrounds, and in Killer Instinct 2 the
+biographies' animated boxes and the animations behind its logo. Let the
+attract mode run through once (about nine minutes each), then run
+`--backgrounds-only` with the backdrop model; there are about 2,500 for
+Killer Instinct 2, an hour or more with 4x-UltraSharp. Killer Instinct 2's
+biography text and high-score names, and fades between screens, are drawn
+as before.
+
 Shadows cast on those are redrawn with smooth edges, see-through sprites
 are drawn half over what is under them, and glowing ones (fire, sparks,
 Cinder) are added to it, in the colours the game picks for them, all as
