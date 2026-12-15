@@ -115,6 +115,8 @@ const game_t game_ki1 = {
     .rlepic = 0x8800c598, .rlepic_op = 0x3c040002, .rlepic_flip = 0x88086200,
     .picbank = 0x8802cdbc, .picbank_op = 0x00a00821, .picbank_src = 0x88100000, .picbank_fb = 0x88040dc8,
     .glyph = 0x880227b8, .glyph_op = 0xafa30008,
+    // found by recording which code wrote each pixel of the select screen (v1.5d)
+    .portrait = 0x880250f4, .portrait_op = 0xafa4000c, .portrait_tab = 0x885a0000, .portrait_fb = 0x88040dc8,
     .piccheck = 0x88029f84, .piccheck_op = 0x8f7bf5d4, .piccheck_src = 0x884a0000,
     .layers = 0x8800c744, .layers_op = 0x00063a40, .layers_sky = 0x8800c6f4, .layers_ret = 0x8800c70c,
     .layers_vars = { 0x88034f3c, 0x88600004 },

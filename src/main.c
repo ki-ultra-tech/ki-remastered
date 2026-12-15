@@ -366,6 +366,20 @@ static void save_ppm(const char *path)
     fclose(f);
 }
 
+// Frames to take pictures at in headless runs (KI2_HD_SHOT, KI2_HD_NATIVE):
+// F1,F2,..., and A-B/N for every Nth frame from A to B.
+static bool frame_listed(const char *list, int f)
+{
+    for (const char *q = list; *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : q + strlen(q)) {
+        char *e;
+        long a = strtol(q, &e, 10), b = a, n = 1;
+        if (*e == '-') b = strtol(e + 1, &e, 10);
+        if (*e == '/') n = strtol(e + 1, &e, 10);
+        if (f >= a && f <= b && n > 0 && (f - a) % n == 0) return true;
+    }
+    return false;
+}
+
 // Scripted input for headless runs: "frame:button:duration,..."
 typedef struct { const char *name; uint32_t *port; uint32_t bit; } button_t;
 static const button_t buttons[] = {
@@ -1003,16 +1017,27 @@ int main(int argc, char **argv)
                 int16_t buf[4096]; int n;
                 while ((n = sound_fetch(buf, 4096)) > 0) { fwrite(buf, 2, (size_t)n, wav); wav_samples += (uint32_t)n; }
             }
-            if (getenv("KI2_HD_SHOT") && (hd_enabled() || fx_on())) {   // F1,F2,...: hd_<F>.png at 4K, frame_<F>.ppm
-                for (const char *q = getenv("KI2_HD_SHOT"); *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : q + strlen(q)) {
-                    if (atoi(q) != f) continue;
-                    char name[64];
-                    snprintf(name, sizeof name, "frame_%05d.ppm", f);
-                    save_ppm(name);
-                    snprintf(name, sizeof name, "hd_%05d.png", f);
-                    bool ok = video_open_offscreen() && (fx_on() ? fx_gl_shot(name, 3840, 2160) : hd_gl_shot(name, 3840, 2160));
-                    fprintf(stderr, "%s %s\n", ok ? "wrote" : "could not write", name);
+            if (getenv("KI2_HD_SHOT") && (hd_enabled() || fx_on()) && frame_listed(getenv("KI2_HD_SHOT"), f)) {
+                char name[64];              // hd_<F>.png at 4K, frame_<F>.ppm
+                snprintf(name, sizeof name, "frame_%05d.ppm", f);
+                save_ppm(name);
+                snprintf(name, sizeof name, "hd_%05d.png", f);
+                bool ok = video_open_offscreen() && (fx_on() ? fx_gl_shot(name, 3840, 2160) : hd_gl_shot(name, 3840, 2160));
+                fprintf(stderr, "%s %s\n", ok ? "wrote" : "could not write", name);
+            }
+            if (getenv("KI2_HD_NATIVE") && hd_enabled() && frame_listed(getenv("KI2_HD_NATIVE"), f)) {
+                char name[64], why[512] = "";       // native_<F>.png, and the pixels by why
+                int count[HD_WHY_N], total = 0;
+                size_t len = 0;
+                snprintf(name, sizeof name, "native_%05d.png", f);
+                bool ok = video_open_offscreen() && hd_gl_native(name, count);
+                for (int w = 1; ok && w < HD_WHY_N; w++) {
+                    total += count[w];
+                    if (count[w] && len < sizeof why)
+                        len += (size_t)snprintf(why + len, sizeof why - len, ", %s %d", hd_why_name(w), count[w]);
                 }
+                if (ok) fprintf(stderr, "native %05d: %d pixels%s\n", f, total, why);
+                else fprintf(stderr, "could not write %s\n", name);
             }
             if (shot_every && f % shot_every == 0) {
                 char name[64];

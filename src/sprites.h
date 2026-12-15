@@ -152,6 +152,21 @@ typedef struct {
 typedef void (*glyph_watch_fn)(const glyph_draw_t *d);
 bool glyphs_watch(glyph_watch_fn fn);
 
+// A small 15-bit picture the game copies into the framebuffer itself
+// (profile portrait: KI1's character select portraits), whole, or each
+// colour half its own and half what is there. It may be partly off the
+// picture: the routine draws only what is on it.
+typedef struct {
+    int buffer;
+    uint64_t hash;              // of its pixels
+    const uint16_t *pixels;     // w x h, BGR555, valid during the callback
+    int x, y, w, h;             // where, in picture pixels
+    bool half;
+} portrait_draw_t;
+
+typedef void (*portrait_watch_fn)(const portrait_draw_t *d);
+bool portraits_watch(portrait_watch_fn fn);
+
 // A rectangle of the framebuffer darkened (profile darken), x0 .. x1 - 1,
 // y0 .. y1 - 1, before it is.
 typedef void (*darken_watch_fn)(int buffer, int x0, int y0, int x1, int y1);
@@ -171,7 +186,7 @@ bool sprite_is_glow_mode(int mode);
 // sprite and palette seen to DIR/sprite_<hash>.bin and DIR/pal_<hash>.bin
 // (tools/sprites.py turns them into PNGs), and each backdrop or picture of a
 // background video to DIR/backdrop_<hash>.bin (int16 width and rows, then
-// the pixels, width x rows). These files are made from the game's data: keep them on this
+// the pixels, width x rows; portraits too). These files are made from the game's data: keep them on this
 // machine. Called by main.c at startup.
 void sprites_debug_init(void);
 

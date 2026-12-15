@@ -74,6 +74,7 @@ The remaster is being built in draft pull requests:
 | Area | What | Status |
 |---|---|---|
 | HD art | Sprites, backgrounds, floors and shadows, extracted from your disk image, upscaled by an AI model on your GPU and redrawn at the screen's resolution | Working and experimental, attract mode included: [docs/hd-art.md](docs/hd-art.md) |
+| Effects | A glow round fires and sparks, soft shadows, and weather and air over the stages in depth layers | Working and experimental: [docs/glow-and-soft-shadows.md](docs/glow-and-soft-shadows.md), [docs/stage-life.md](docs/stage-life.md) |
 | Renderer hooks | Read-only hooks that show the renderer what each frame draws, and a translator test | [#2](https://github.com/x2c/KI-Remastered/pull/2) |
 | Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3, for anyone without an art pack | [#1](https://github.com/x2c/KI-Remastered/pull/1) |
 | Documentation | A page for every feature, and the house rules for contributors | [#5](https://github.com/x2c/KI-Remastered/pull/5) |
@@ -495,7 +496,8 @@ attract mode run through once (about nine minutes each), then run
 `--backgrounds-only` with the backdrop model; there are about 2,500 for
 Killer Instinct 2, an hour or more with 4x-UltraSharp. Killer Instinct 2's
 biography text and high-score names, and fades between screens, are drawn
-as before.
+as before. Killer Instinct's character select portraits are saved there
+too, the first time the select screen shows each one.
 
 Shadows cast on those are redrawn with smooth edges, see-through sprites
 are drawn half over what is under them, and glowing ones (fire, sparks,

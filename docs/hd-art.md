@@ -2,8 +2,9 @@
 
 The games' art drawn again from upscaled pictures at the display's full
 resolution, 4K included: the fighters and their effects, the scoreboard,
-the stage backgrounds and floors, the shadows on them, and the attract
-mode's movies, title and still screens. Off by default.
+the stage backgrounds and floors, the shadows on them, the attract
+mode's movies, title and still screens, and Killer Instinct's character
+select portraits. Off by default.
 
 The art pack is made on the player's PC from their own game files, with an
 upscaler they supply, and stays there. Nothing of the games is downloaded,
@@ -22,9 +23,10 @@ committed or shipped.
    `--set video.hd_sprites=yes` for one session). The pack is read from
    `hd/ki1` or `hd/ki2` in the data folder.
 4. Play once through what you want in HD, then run `upscale.py` again with
-   `--backgrounds-only`. Stage videos, floor textures and the attract
-   mode's pictures can't be found on the disk beforehand: the program saves
-   each one to the pack's `todo` folder the first time it's shown.
+   `--backgrounds-only`. Stage videos, floor textures, the attract mode's
+   pictures and the select screen's portraits can't be found on the disk
+   beforehand: the program saves each one to the pack's `todo` folder the
+   first time it's shown.
 
 Anything whose art isn't in the pack, or hasn't loaded yet, is drawn as
 before. Movies load their next frames ahead; the order of frames is learnt
@@ -42,7 +44,12 @@ drawing routines record what each frame draws into its framebuffer:
   flat and shaded polygons;
 - the routines that draw whole pictures: movies, the title screen's
   run-length pictures, still screens, the high scores' background, the
-  pictures added over movies (the Rare logo) and the bios' letters.
+  pictures added over movies (the Rare logo) and the bios' letters;
+- the routine that copies the character select screen's portraits
+  (Killer Instinct): each a small picture in its own colours, its frame
+  included, put whole where the cursor is and half over the background
+  elsewhere. Their art is made like a backdrop's, and drawn half see-through
+  where the game blends them.
 
 When the picture is taken at vblank, the list for the buffer shown goes
 with it. At presentation, each item that has art is taken out of the
@@ -79,5 +86,7 @@ fades, flashes and costumes still show.
 - Headless: `KI2_HD=PACK` draws from a pack anywhere, `KI2_HD_SHOT=F1,F2,...`
   writes `hd_<F>.png` at 3840x2160, `KI2_HD_WAIT=1` loads all art at once,
   `KI2_HD_STATS=1` prints how much was drawn in HD.
+- `KI2_HD_NATIVE=F1,F2,...` shows what still isn't drawn in HD on those
+  frames, and why ([hd-coverage.md](hd-coverage.md)).
 - Packs, extracted sprites and HD screenshots are the games' art: never
   commit them.

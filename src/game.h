@@ -182,6 +182,13 @@ typedef struct {
     // its edges (the attract mode's bios; sprites.c): its address, the
     // instruction 16 bytes in, and its variables (sprites.c says which).
     uint32_t glyph, glyph_op, glyph_vars[11];
+    // The routine that copies a small 15-bit picture into the framebuffer,
+    // whole or half over what is there (KI1's character select portraits;
+    // sprites.c): its address, the instruction 16 bytes in, the table of
+    // pictures it draws from (a word each: the picture, int16 width and
+    // rows and two zeros, then its pixels) and where the framebuffer's
+    // address is.
+    uint32_t portrait, portrait_op, portrait_tab, portrait_fb;
     // Routines that darken a rectangle of the framebuffer through a table
     // (a0 .. a1 - 1 across, a2 .. a3 - 1 down: the bios' panel), and that
     // copy a picture smaller (a0 = where in piccopy_src, a1 x a2 of it, by
