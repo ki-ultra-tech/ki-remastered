@@ -284,6 +284,7 @@ static bgframe_watch_fn vf_watchers[MAX_WATCH];
 static int nvf;
 static bool vf_hooked, vf_checked, vf_off;
 static int vf_buffer = -1;          // where the decoder is drawing, -1 none
+static int32_t vf_shake;            // and how far from the top: the screen shakes (pixels)
 static uint32_t vf_reg[32];         // its registers when it was called
 
 // The pictures of the video in use, read again when the video changes
@@ -344,6 +345,32 @@ static int put_pixel(int p, const uint16_t *out, const int16_t *a, const int16_t
    Between frame i and the next, k1 % 8 = p eighths on, each 8x8 tile moves
    sideways by (shift * p >> 3) half pixels: a signed byte per tile. */
 static int blocks_frame(const uint16_t *out, uint32_t hdr, const uint8_t *h, int pos);
+static int vf_most, vf_limit;           // the pictures the frames name; those there are
+static uint32_t vf_base;
+
+// A frame's blocks may come from the pictures after the last one any frame
+// names (the castle): those are read when needed, fresh each frame.
+static bool more_pictures(int k)
+{
+    while (vf_npics <= k && vf_npics < vf_limit)
+        if (read_picture(vf_npics, vf_base + (uint32_t)vf_npics * 320 * 240 * 2, 320, 240)) vf_npics++;
+        else vf_limit = vf_npics;
+    return k < vf_npics;
+}
+
+// The video's header, where its pictures are and a little of each: some
+// stages load others in as the camera moves (the castle)
+static uint64_t blocks_key(const uint8_t *h, uint32_t base, int npics)
+{
+    uint64_t key = sprite_hash(h, 256) ^ base;
+    for (int k = 0; k < npics; k++)
+        for (int y = 8; y < 240; y += 40) {
+            uint8_t sample[640];
+            if (hook_peek(base + (uint32_t)(k * 240 + y) * 640, sample, sizeof sample))
+                key ^= sprite_hash(sample, sizeof sample) * (uint64_t)(k * 8 + y / 40 + 1);
+        }
+    return key;
+}
 
 static int blocks_map(const uint16_t *out, int pos)
 {
@@ -353,8 +380,8 @@ static int blocks_map(const uint16_t *out, int pos)
     int count = (int)be32(h + 8);
     if (count < 1 || count > 1000) return -1;
     uint32_t base = peek32(vars);
-    uint64_t key = sprite_hash(h, sizeof h) ^ base;
-    if (key != vf_key) {            // a new video: its pictures
+    uint64_t key = blocks_key(h, base, vf_most);
+    if (key != vf_key) {            // a new video, or new pictures: read them
         vf_key = 0;
         int most = 0;
         for (int i = 0; i < count; i++) {
@@ -366,9 +393,12 @@ static int blocks_map(const uint16_t *out, int pos)
         }
         for (int k = 0; k < most; k++)
             if (!read_picture(k, base + (uint32_t)k * 320 * 240 * 2, 320, 240)) return -1;
-        vf_npics = most;
-        vf_key = key;
+        vf_npics = vf_most = most;
+        vf_key = blocks_key(h, base, most);
     }
+    vf_npics = vf_most;
+    vf_base = base;
+    vf_limit = BGFRAME_PICS;
     // past the end: held at the last frame, or on one stage round again;
     // whichever the pixels match
     int good = blocks_frame(out, hdr, h, pos < count * 8 ? pos : count * 8);
@@ -409,7 +439,9 @@ static int blocks_frame(const uint16_t *out, uint32_t hdr, const uint8_t *h, int
                         uint32_t o = v + (uint32_t)(dy * 320 + dx), k = (uint32_t)pic + o / (320 * 240);
                         int16_t *st = stage[(br * 4 + dy) * 320 + bx * 4 + dx];
                         o %= 320 * 240;
-                        if (k < (uint32_t)vf_npics) { st[0] = (int16_t)k; st[1] = (int16_t)(o % 320); st[2] = (int16_t)(o / 320); }
+                        if (k < (uint32_t)vf_npics || (k < BGFRAME_PICS && more_pictures((int)k))) {
+                            st[0] = (int16_t)k; st[1] = (int16_t)(o % 320); st[2] = (int16_t)(o / 320);
+                        }
                     }
             }
         for (int tx = 0; tx < 40; tx++) {
@@ -580,15 +612,22 @@ static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
     }
     if (pc == game.bgvideo) {       // called: k0 is the framebuffer, k1 the position
         uint32_t dest = (uint32_t)c->r[26] & 0x1fffffff;
-        vf_buffer = dest == 0x30000 ? 0 : dest == 0x58000 ? 1 : -1;
+        vf_buffer = -1;
+        for (int b = 0; b < 2; b++) {           // a heavy hit shakes it up and down a row or two
+            int32_t o = (int32_t)dest - (b ? 0x58000 : 0x30000);
+            if (o >= -16 * 640 && o <= 16 * 640 && !(o & 1)) { vf_buffer = b; vf_shake = o / 2; }
+        }
         for (int i = 0; i < 32; i++) vf_reg[i] = (uint32_t)c->r[i];
         return;
     }
     if (vf_buffer < 0) return;      // returned: the frame is there
-    static uint16_t px[320 * 240];
+    static uint16_t px[320 * 240], at[320 * 240];
+    static uint8_t pic_of[320 * 240];
+    static int16_t src[320 * 240 * 2];
     bgframe_draw_t d = { px, vf_buffer, 0, { { 0 } }, vf_pic_of, vf_src, false, false, 0, 0 };
+    int32_t shake = vf_shake;
     vf_buffer = -1;
-    if (!hook_peek(d.buffer ? 0x80058000u : 0x80030000u, px, sizeof px)) return;
+    if (!hook_peek((d.buffer ? 0x80058000u : 0x80030000u) + (uint32_t)(shake * 2), px, sizeof px)) return;
     memset(vf_pic_of, 0, sizeof vf_pic_of);
     int pos = (int)vf_reg[27];
     if (pos < 0) pos = 0;
@@ -596,6 +635,17 @@ static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
     if (n < 0) { memset(vf_pic_of, 0, sizeof vf_pic_of); vf_npics = 0; vf_key = 0; }
     d.npics = vf_npics;
     memcpy(d.pic, vf_pics, sizeof d.pic);
+    if (shake) {                    // where on the screen each pixel went
+        for (int q = 0; q < 320 * 240; q++) {
+            int p = q - shake;
+            bool in = p >= 0 && p < 320 * 240;
+            at[q] = in ? px[p] : 0;
+            pic_of[q] = in ? vf_pic_of[p] : 0;
+            src[2 * q] = in ? vf_src[2 * p] : 0;
+            src[2 * q + 1] = in ? vf_src[2 * p + 1] : 0;
+        }
+        d.pixels = at; d.pic_of = pic_of; d.src = src;
+    }
     for (int i = 0; i < nvf; i++) vf_watchers[i](&d);
 }
 
