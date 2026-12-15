@@ -63,12 +63,11 @@ fades, flashes and costumes still show.
 Killer Instinct's combo names (Triple to Killer, Ultra, and the names an
 [announcer voice pack](announcer-voice-pack.md#names-on-screen) adds) are
 chrome letters 13 pixels tall, which upscalers make lumpy and jagged. So
-are the game's other chrome pictures: Breaker!, Time Out and Ultimate,
-Ready at the start of a round, the words at the end of one (Humiliation,
-Perfect...), the round's clock, a combo's hit count, the VS screen's Vs
-and the high-score tables' headings and names. None of them use the pack:
-the first time each is shown, new chrome is made for it at 8 times the
-size (`src/chrome.c`):
+is the game's other small chrome lettering: Breaker!, Time Out and
+Ultimate, the round's clock, a combo's hit count, and the high-score
+tables' headings and names. None of them use the pack: the first time
+each is shown, new chrome is made for it at 8 times the size
+(`src/chrome.c`):
 
 - The name's pixels are split into four bands by how bright they are: the
   dark extrusion under and beside the letters, the shaded faces, the faces
@@ -86,7 +85,9 @@ size (`src/chrome.c`):
 
 The other chrome pictures are listed by their hash in the profile
 (`chrome_sprites`); a picture of another version of the game that isn't
-in the list is drawn from the pack.
+in the list is drawn from the pack. Ready, the words at the end of a round
+(Perfect, Humiliation...) and the VS screen's Vs keep the pack's art: their
+faces are smoothly shaded, and the bands cut them into flat patches.
 
 That takes a few hundredths of a second on the loader thread; until then
 the name is drawn at the game's resolution. The art is recoloured from the

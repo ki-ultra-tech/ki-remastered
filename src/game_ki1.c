@@ -56,20 +56,16 @@ static const combo_letter_t ki1_letters[] = {
 };
 
 // The game's other chrome pictures (words.h), by hash (v1.5d), found by
-// looking through every picture on the disk that isn't a fighter's. The
-// names' bank's last four are in the combo names' blue; the rest in their
-// own colours (some were never seen drawn, so their colours aren't known).
+// looking through every picture on the disk that isn't a fighter's. ULTRA
+// and BREAKER! are in the combo names' blue, the rest in their own colours.
+// Left to the pack, where the chrome came out worse: READY and the words at
+// the end of a round (smooth faces, which the bands cut into patches), and
+// the VS screen's Vs (a smooth 3D render).
 #define OWN true
 static const chrome_sprite_t ki1_chrome[] = {
     // the names' bank after the names: ULTRA, BREAKER!; TIME OUT, ULTIMATE
     { 0x75e194011d39132bULL, false }, { 0x62fa6cd2a7e8777dULL, false },
     { 0x8f20f820b9996cb7ULL, OWN }, { 0x9f056b6aec0de2c5ULL, OWN },
-    // READY, small and large, at the start of a round
-    { 0xfeefed8bb04c317fULL, OWN }, { 0xb363051bc88fcd3bULL, OWN },
-    // HUMILIATION, AIR DUEL, SUPERIOR, AWESOME, SUPREME, VICTORY, PERFECT
-    { 0xba1b8086f7b16745ULL, OWN }, { 0x0037d66906a46ec3ULL, OWN }, { 0x9f8c890e28b3048dULL, OWN },
-    { 0x6ac5af9c68f2e485ULL, OWN }, { 0xbd4031e7964de1d1ULL, OWN }, { 0xba6888a1d1a3100dULL, OWN },
-    { 0xcd5cc1916f5a80c9ULL, OWN },
     // the round's clock, 0 to 9 (drawn see-through)
     { 0x7374139584ce0ae9ULL, OWN }, { 0x0540672e60f633b7ULL, OWN }, { 0x9d6d916bbeedd223ULL, OWN },
     { 0xdd060c91a0f941e3ULL, OWN }, { 0x491968a0618498e7ULL, OWN }, { 0xd44cedb8d595f883ULL, OWN },
@@ -80,16 +76,6 @@ static const chrome_sprite_t ki1_chrome[] = {
     { 0x35088c633d5d0a31ULL, OWN }, { 0x4d62427ad5e28303ULL, OWN }, { 0x14932215b431d763ULL, OWN },
     { 0xd8038d2831eda0a9ULL, OWN }, { 0x10c95ca55b105e7fULL, OWN }, { 0xd82657994a7b26abULL, OWN },
     { 0x437fc4f69fe47e71ULL, OWN }, { 0x3a2eaa7a06120c5fULL, OWN },
-    // the VS screen's Vs flying in, 25 frames
-    { 0xea95df7253b40c1dULL, OWN }, { 0x913e0099fb42dcafULL, OWN }, { 0xead293d24c1c8bc5ULL, OWN },
-    { 0x1c36e6cade8cc1abULL, OWN }, { 0x123f4b587f41cda1ULL, OWN }, { 0xaa58debc7f85927dULL, OWN },
-    { 0xca5746e62bd40b31ULL, OWN }, { 0xa17b88decb1cec61ULL, OWN }, { 0xff87593c92ec4a1bULL, OWN },
-    { 0x1dd6585148220571ULL, OWN }, { 0xf2b439f696be00f3ULL, OWN }, { 0x7401350b39e171f5ULL, OWN },
-    { 0x132aaf4bf232d223ULL, OWN }, { 0xd451d57503485439ULL, OWN }, { 0x56fd76202a661eabULL, OWN },
-    { 0x7d0cc6d72cebb237ULL, OWN }, { 0x492858c0834a4191ULL, OWN }, { 0x75fd0f65358538d1ULL, OWN },
-    { 0xfed72f776e53843dULL, OWN }, { 0x448cba4900b4f47fULL, OWN }, { 0x73e6f5f3d4fe098bULL, OWN },
-    { 0xbb49bcc3da4a5d2dULL, OWN }, { 0xcfa3b90330ba38f3ULL, OWN }, { 0xaa7b04fa92a2c545ULL, OWN },
-    { 0x283b31f925a9838fULL, OWN },
     // the high-score tables' headings and fighters' names
     { 0x40245e4a888f536bULL, OWN }, { 0x14cb60b8b5e1d7a9ULL, OWN }, { 0x30321dfb838b2213ULL, OWN },
     { 0xf65ce5669f6f0fafULL, OWN }, { 0x278e88e14cdf6771ULL, OWN }, { 0xa77c390a233edf65ULL, OWN },
