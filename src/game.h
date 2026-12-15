@@ -33,6 +33,16 @@ typedef struct {
     letter_piece_t piece[6];    // up to the first with x1 = 0
 } combo_letter_t;
 
+// The chrome the combo names are drawn in, in HD (chrome.h): for each band
+// of the picture's brightness (the dark extrusion, shaded faces, faces,
+// highlights), its colour (0xRRGGBB) at points from the top of the letters'
+// faces (0) to the bottom (1), in order, up to the first with rgb 0.
+typedef struct { float at; uint32_t rgb; } chrome_stop_t;
+#define CHROME_BANDS 4
+#define CHROME_STOPS 6
+// A picture the game draws in chrome (profile chrome_sprites).
+typedef struct { uint64_t hash; bool own; } chrome_sprite_t;
+
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
     const char *rom;            // boot ROM file name
@@ -110,10 +120,17 @@ typedef struct {
     // then a 32-bit offset from it per picture, the first not one's.
     // combo_word_names: the announcer's line (announcer.h) each picture
     // shows, up to the first NULL. combo_letters: an alphabet cut from them.
+    // combo_chrome: their colours in HD.
     uint32_t combo_words, combo_words_off, combo_words_head;
     const char *combo_word_names[16];
     const combo_letter_t *combo_letters;
     int combo_letters_n;
+    chrome_stop_t combo_chrome[CHROME_BANDS][CHROME_STOPS];
+    // The game's other chrome pictures, by their hash (sprite_hash), drawn
+    // in HD the same way as the names: in chrome made from their pixels
+    // (own: in their own colours, else in combo_chrome's).
+    const chrome_sprite_t *chrome_sprites;
+    int chrome_sprites_n;
     // What a combo breaker earns (KI1: the spark on the life bar, KI2: the
     // super meter), same step as health: training mode keeps it at least at
     // power_full. power_name names the menu row.

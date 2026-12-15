@@ -58,12 +58,48 @@ pack at full resolution, in the game's order, so what the game drew over it
 still covers it. The palette at the time of the draw recolours the art, so
 fades, flashes and costumes still show.
 
+### Combo names and other chrome
+
+Killer Instinct's combo names (Triple to Killer, Ultra, and the names an
+[announcer voice pack](announcer-voice-pack.md#names-on-screen) adds) are
+chrome letters 13 pixels tall, which upscalers make lumpy and jagged. So
+is the game's other small chrome lettering: Breaker!, Time Out and
+Ultimate, the round's clock, a combo's hit count, and the high-score
+tables' headings and names. None of them use the pack: the first time
+each is shown, new chrome is made for it at 8 times the size
+(`src/chrome.c`):
+
+- The name's pixels are split into four bands by how bright they are: the
+  dark extrusion under and beside the letters, the shaded faces, the faces
+  and the highlights. That is the game's own layout of facets.
+- Each band's shape is made big with Hyllian's xBR level 2 pixel-art
+  scaler (MIT, ported from the GLSL in `shaders/xbr/`), which keeps
+  straight edges and sharp corners, and rounded off a little. Lone pixels
+  are dropped first.
+- Each band is filled with its own chrome colours: the names (and Ultra
+  and Breaker!) from the profile (`combo_chrome`: light at the top of the
+  letters, darker at the bottom), the others from their own pixels (each
+  band's mean colour at a few heights down the letters, so silver stays
+  silver). The light facets get a small bevel lit from the top left, and
+  a thin dark line goes round the whole picture.
+
+The other chrome pictures are listed by their hash in the profile
+(`chrome_sprites`); a picture of another version of the game that isn't
+in the list is drawn from the pack. Ready, the words at the end of a round
+(Perfect, Humiliation...) and the VS screen's Vs keep the pack's art: their
+faces are smoothly shaded, and the bands cut them into flat patches.
+
+That takes a few hundredths of a second on the loader thread; until then
+the name is drawn at the game's resolution. The art is recoloured from the
+game's palette like the pack's, so a fade still shows.
+
 | Area | Files |
 |---|---|
 | Watching the drawing routines, their formats, extraction | `src/sprites.c`, `src/sprites.h` |
 | The routines' addresses, per game | `src/game.h`, `src/game_ki1.c`, `src/game_ki2.c` |
 | Draw lists, erasing, backdrops, stills, the `todo` folder | `src/hd.c`, `src/hd.h` |
 | Loading art on a worker thread and drawing it with OpenGL | `src/hd_gl.c` |
+| The chrome pictures' art | `src/words.c` (which draws are names or other chrome), `src/chrome.c` (the chrome), `combo_chrome` and `chrome_sprites` in `src/game_ki1.c` |
 | Making a pack | `tools/upscale.py`, `tools/sprites.py` |
 | Setting | `src/config.c` (`video.hd_sprites`), `src/main.c` |
 

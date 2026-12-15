@@ -31,15 +31,17 @@ enum { W_TRIPLE, W_SUPER, W_HYPER, W_MASTER, W_MONSTER, W_BRUTAL, W_KING, W_BLAS
 // picture of: column ranges of whole letters (each with its shadow), and
 // C, D and Z pieced together from parts of others. Q and X can't be.
 static const combo_letter_t ki1_letters[] = {
-    { 'A', 18, { { W_MASTER, 21, 0, 39, 13, 0, 0 } } },
+    { 'A', 18, { { W_MASTER, 22, 0, 39, 8, 1, 0 },             // not the M's dark side in column 21
+                 { W_MASTER, 21, 8, 39, 13, 0, 8 } } },
     { 'B', 17, { { W_BRUTAL, 0, 0, 17, 13, 0, 0 } } },
-    { 'C', 19, { { W_KING, 43, 0, 53, 13, 0, 0 },           // G without its bar and the stem under it
+    { 'C', 19, { { W_KING, 43, 0, 53, 4, 0, 0 },            // G without its bar and the stem under it
+                 { W_KING, 43, 4, 52, 9, 0, 4 }, { W_KING, 43, 9, 53, 13, 0, 9 },   // (the bar ends in column 52)
                  { W_KING, 53, 0, 62, 4, 10, 0 }, { W_KING, 59, 4, 62, 5, 16, 4 }, { W_KING, 53, 9, 62, 13, 10, 9 } } },
     { 'D', 19, { { W_BRUTAL, 0, 0, 6, 3, 0, 0 },            // B's stem and the ends of its bars, then O's right half
                  { W_BRUTAL, 0, 3, 4, 9, 0, 3 }, { W_BRUTAL, 0, 9, 6, 13, 0, 9 }, { W_AWESOME, 87, 0, 98, 13, 6, 0 } } },
     { 'E', 16, { { W_KILLER, 54, 0, 70, 13, 0, 0 } } },
     { 'G', 19, { { W_KING, 43, 0, 62, 13, 0, 0 } } },
-    { 'I', 8,  { { W_KILLER, 17, 0, 25, 13, 0, 0 } } },
+    { 'I', 8,  { { W_KILLER, 18, 0, 25, 13, 1, 0 } } },       // not the tip of the K's arm
     { 'K', 17, { { W_KILLER, 0, 0, 17, 13, 0, 0 } } },
     { 'L', 15, { { W_KILLER, 25, 0, 40, 13, 0, 0 } } },
     { 'N', 18, { { W_KING, 25, 0, 43, 13, 0, 0 } } },
@@ -47,11 +49,41 @@ static const combo_letter_t ki1_letters[] = {
     { 'R', 18, { { W_KILLER, 70, 0, 88, 13, 0, 0 } } },
     { 'S', 17, { { W_MASTER, 39, 0, 56, 13, 0, 0 } } },
     { 'T', 16, { { W_MASTER, 56, 0, 72, 13, 0, 0 } } },
-    { 'Y', 18, { { W_HYPER, 17, 1, 35, 13, 0, 1 }, { W_HYPER, 17, 0, 34, 1, 0, 0 } } },   // not P's corner
+    { 'Y', 18, { { W_HYPER, 18, 1, 35, 13, 1, 1 }, { W_HYPER, 17, 0, 34, 1, 0, 0 } } },   // not P's corner or H's dark side
     { 'Z', 16, { { W_KILLER, 54, 0, 70, 2, 0, 0 },          // E's top arm, K's arm twice down, L's foot
                  { W_KILLER, 58, 2, 69, 4, 2, 2 }, { W_KILLER, 6, 0, 17, 4, 5, 2 }, { W_KILLER, 7, 1, 17, 4, 0, 6 },
                  { W_KILLER, 25, 9, 40, 13, 0, 9 } } },
 };
+
+// The game's other chrome pictures (words.h), by hash (v1.5d), found by
+// looking through every picture on the disk that isn't a fighter's. ULTRA
+// and BREAKER! are in the combo names' blue, the rest in their own colours.
+// Left to the pack, where the chrome came out worse: READY and the words at
+// the end of a round (smooth faces, which the bands cut into patches), and
+// the VS screen's Vs (a smooth 3D render).
+#define OWN true
+static const chrome_sprite_t ki1_chrome[] = {
+    // the names' bank after the names: ULTRA, BREAKER!; TIME OUT, ULTIMATE
+    { 0x75e194011d39132bULL, false }, { 0x62fa6cd2a7e8777dULL, false },
+    { 0x8f20f820b9996cb7ULL, OWN }, { 0x9f056b6aec0de2c5ULL, OWN },
+    // the round's clock, 0 to 9 (drawn see-through)
+    { 0x7374139584ce0ae9ULL, OWN }, { 0x0540672e60f633b7ULL, OWN }, { 0x9d6d916bbeedd223ULL, OWN },
+    { 0xdd060c91a0f941e3ULL, OWN }, { 0x491968a0618498e7ULL, OWN }, { 0xd44cedb8d595f883ULL, OWN },
+    { 0xb2e437aa59176777ULL, OWN }, { 0x15340f4c11820573ULL, OWN }, { 0xcb37f2cfde8edcf7ULL, OWN },
+    { 0x6ff8e6597094bf3bULL, OWN },
+    // a combo's hit count, 0 to 9, and HITS
+    { 0xe65f3599dd0951b1ULL, OWN }, { 0xa9917916d751f8bbULL, OWN }, { 0x0fd90473065a7691ULL, OWN },
+    { 0x35088c633d5d0a31ULL, OWN }, { 0x4d62427ad5e28303ULL, OWN }, { 0x14932215b431d763ULL, OWN },
+    { 0xd8038d2831eda0a9ULL, OWN }, { 0x10c95ca55b105e7fULL, OWN }, { 0xd82657994a7b26abULL, OWN },
+    { 0x437fc4f69fe47e71ULL, OWN }, { 0x3a2eaa7a06120c5fULL, OWN },
+    // the high-score tables' headings and fighters' names
+    { 0x40245e4a888f536bULL, OWN }, { 0x14cb60b8b5e1d7a9ULL, OWN }, { 0x30321dfb838b2213ULL, OWN },
+    { 0xf65ce5669f6f0fafULL, OWN }, { 0x278e88e14cdf6771ULL, OWN }, { 0xa77c390a233edf65ULL, OWN },
+    { 0x19227d82999d8767ULL, OWN }, { 0x7b599682a796d743ULL, OWN }, { 0x2ef1f30bf282be0fULL, OWN },
+    { 0x46caf1f682e18961ULL, OWN }, { 0xa399483048f2d8dbULL, OWN }, { 0x411247eecea9fa87ULL, OWN },
+    { 0xcd3f4ab7d0ca1743ULL, OWN }, { 0x46a08926c7c3e5dfULL, OWN },
+};
+#undef OWN
 
 const game_t game_ki1 = {
     .id = "ki1",
@@ -99,6 +131,12 @@ const game_t game_ki1 = {
     .combo_word_names = { "triple", "super", "hyper", "master", "monster", "brutal", "king", "blaster",
                           "awesome", "awesome", "killer", "killer" },
     .combo_letters = ki1_letters, .combo_letters_n = sizeof ki1_letters / sizeof ki1_letters[0],
+    // the blues of the game's own names, made a little richer, light at the top
+    .combo_chrome = { { { 0, 0x2c3a78 }, { 1, 0x101638 } },
+                      { { 0, 0x4e68c4 }, { 1, 0x34489c } },
+                      { { 0, 0xa0cdff }, { 0.5f, 0x73a4ff }, { 1, 0x628cf0 } },
+                      { { 0, 0xf5faff }, { 1, 0xc3ebfa } } },
+    .chrome_sprites = ki1_chrome, .chrome_sprites_n = sizeof ki1_chrome / sizeof ki1_chrome[0],
     .vars = 0x880000, .vars_len = 0x10000,
     // found by recording which code wrote each pixel of a fight frame (v1.5d)
     .blit = 0x880107a8, .blit_op = 0x3c108800, .blit_palette = 0x90000,
