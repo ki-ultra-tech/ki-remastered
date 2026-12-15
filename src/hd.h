@@ -14,7 +14,8 @@
 //
 // Letters of text the game draws itself (sprites.h, glyph_draw_t) are
 // handled the same way: their art is grey, how much of their colour each
-// pixel has.
+// pixel has. So are the small pictures it copies in itself (portrait_draw_t),
+// in their own colours.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,6 +31,8 @@ typedef struct {
     bool text;                  // a letter (art: its levels, grey, with GLYPH_PAD
                                 // pixels round it): palette[0] its colour,
                                 // [1] its fade (levels), [2] 1 if its shadow is black
+    bool pic;                   // a picture in its own colours (a portrait; art as a
+                                // backdrop's, bg_<hash>.png): no palette
     int clip_x0, clip_y0, clip_x1, clip_y1;
     int order;                  // 1, 2, ...: hidden where the cover map is higher
     uint16_t palette[128];      // the game's palette for it (BGR555)

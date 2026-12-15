@@ -206,10 +206,11 @@ static const char *vs_hd =
 // hidden outside the clip and where something drawn later covers it. A
 // glow's art is grey, dark to bright, made from its colour numbers: its
 // colours (absolute in its palette row) are looked up by how bright it is.
+// A picture in its own colours (own) is drawn as it is.
 static const char *fs_hd =
     "#version 120\n"
     "uniform sampler2D art, idx, cover, pal;\n"
-    "uniform float order, row, opacity, glow;\n"
+    "uniform float order, row, opacity, glow, own;\n"
     "uniform vec2 isz;\n"
     "uniform vec4 clip;\n"
     "varying vec2 tc, pic;\n"
@@ -225,7 +226,7 @@ static const char *fs_hd =
     "    if (glow > 0.5) {\n"
     "        float s = clamp(dot(c.rgb, vec3(1.0 / 3.0)) * 31.0, 0.0, 31.0), i = min(floor(s), 30.0);\n"
     "        c.rgb = mix(texture2D(pal, vec2((i + 0.5) / 128.0, row)).rgb, texture2D(pal, vec2((i + 1.5) / 128.0, row)).rgb, s - i);\n"
-    "    } else {\n"
+    "    } else if (own < 0.5) {\n"
     "        vec2 q = tc * isz - 0.5, f = fract(q), b = (q - f + 0.5) / isz, e = 1.0 / isz;\n"
     "        vec4 d = recolour(b) * (1.0 - f.x) * (1.0 - f.y) + recolour(b + vec2(e.x, 0.0)) * f.x * (1.0 - f.y) +\n"
     "                 recolour(b + vec2(0.0, e.y)) * (1.0 - f.x) * f.y + recolour(b + e) * f.x * f.y;\n"
@@ -590,7 +591,7 @@ bool hd_gl_prepare(uint32_t *picture)
     static uint8_t pal[256][128][4];
     for (int k = 0; k < nitems; k++) {
         const art_t *a = slot(items[k].hash);
-        if (items[k].text) continue;                // no palette
+        if (items[k].text || items[k].pic) continue;    // no palette
         for (int c = 0; c < 128 && items[k].glow; c++) {
             uint16_t v = items[k].palette[c];
             for (int ch = 0; ch < 3; ch++) pal[k][c][ch] = (uint8_t)(((v >> 5 * ch & 31) * 255 + 15) / 31);
@@ -725,6 +726,7 @@ void hd_gl_draw_sprites(void)
     GLint u_order = p_glGetUniformLocation(prog, "order"), u_row = p_glGetUniformLocation(prog, "row");
     GLint u_clip = p_glGetUniformLocation(prog, "clip"), u_opacity = p_glGetUniformLocation(prog, "opacity");
     GLint u_glow = p_glGetUniformLocation(prog, "glow"), u_isz = p_glGetUniformLocation(prog, "isz");
+    GLint u_own = p_glGetUniformLocation(prog, "own");
     p_glEnableVertexAttribArray(0);
     p_glEnableVertexAttribArray(1);
     for (int k = 0; k < nitems; k++) {
@@ -742,13 +744,17 @@ void hd_gl_draw_sprites(void)
         p_glUniform1f(u_order, (GLfloat)it->order);
         p_glUniform1f(u_opacity, it->translucent ? 0.5f : 1.0f);
         p_glUniform1f(u_glow, it->glow ? 1.0f : 0.0f);
+        p_glUniform1f(u_own, it->pic ? 1.0f : 0.0f);
         p_glUniform2f(u_isz, (GLfloat)(a->iw > 0 ? a->iw : 1), (GLfloat)(a->ih > 0 ? a->ih : 1));
         p_glBlendFunc(GL_SRC_ALPHA, it->glow ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         p_glUniform1f(u_row, (k + 0.5f) / 256.0f);
         p_glUniform4f(u_clip, (GLfloat)it->clip_x0, (GLfloat)it->clip_y0, (GLfloat)it->clip_x1, (GLfloat)it->clip_y1);
         const GLfloat pos[8] = { it->x0, it->y1, it->x1, it->y1, it->x0, it->y0, it->x1, it->y0 };
-        GLfloat l = it->mirrored ? 1.0f : 0.0f, r = 1.0f - l;
-        const GLfloat tc[8] = { l, 1, r, 1, l, 0, r, 0 };
+        GLfloat l = it->mirrored ? 1.0f : 0.0f, r = 1.0f - l, t = 0.0f, b = 1.0f;
+        if (it->pic) {                              // its art wraps round as a backdrop's: not at its edges
+            l = 0.5f / (GLfloat)a->w; r = 1.0f - l; t = 0.5f / (GLfloat)a->h; b = 1.0f - t;
+        }
+        const GLfloat tc[8] = { l, b, r, b, l, t, r, t };
         p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
         p_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, tc);
         p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

@@ -491,7 +491,8 @@ attract mode run through once (about nine minutes each), then run
 `--backgrounds-only` with the backdrop model; there are about 2,500 for
 Killer Instinct 2, an hour or more with 4x-UltraSharp. Killer Instinct 2's
 biography text and high-score names, and fades between screens, are drawn
-as before.
+as before. Killer Instinct's character select portraits are saved there
+too, the first time the select screen shows each one.
 
 Shadows cast on those are redrawn with smooth edges, see-through sprites
 are drawn half over what is under them, and glowing ones (fire, sparks,

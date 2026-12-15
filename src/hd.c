@@ -30,6 +30,8 @@ typedef struct {
     bool darkens;                   // a shadow: darkens what is under it
     bool deep;                      // through a table, to as little as 1/8 (the bios' panel)
     bool text;                      // a letter (palette: hd_item_t's)
+    bool pic;                       // a picture in its own colours, pw x ph
+    int pw, ph;
 } draw_t;
 
 #define NONE 0xffffffffu
@@ -381,6 +383,7 @@ static bool covers(const draw_t *d, const index_t *ix, int px, int py)
                 ix->px[y * ix->w + x] > d->palette[1]) return true;
         return false;
     }
+    if (d->pic) return px >= d->x0 && px < d->x1 && py >= d->y0 && py < d->y1;    // all of it
     float u = (px + 0.5f - d->x0) * ix->w / (d->x1 - d->x0), v = (py + 0.5f - d->y0) * ix->h / (d->y1 - d->y0);
     if (u < 0 || v < 0 || u >= ix->w || v >= ix->h) return false;
     int x = (int)u, y = (int)v;
@@ -482,6 +485,35 @@ static void on_glyph(const glyph_draw_t *g)
     }
     indices[i] = (index_t){ g->hash, g->w, g->h, px };
     bg_picture_t pic = { g->hash, grey, pw, ph, false };
+    want_art(&pic);
+}
+
+/* A small picture in its own colours (a portrait): its art is made like a
+   backdrop's, the first time it's seen. */
+static void on_portrait(const portrait_draw_t *s)
+{
+    list_t *l = begin(s->buffer);
+    take_after(l, s->buffer);
+    if (l->n == MAX_DRAWS || l->full) { l->full = true; return; }
+    draw_t *d = &l->d[l->n];
+    memset(d, 0, sizeof *d);
+    d->hash = s->hash;
+    d->pic = true;
+    d->pw = s->w; d->ph = s->h;
+    d->translucent = s->half;
+    d->x0 = (float)s->x; d->y0 = (float)s->y; d->x1 = (float)(s->x + s->w); d->y1 = (float)(s->y + s->h);
+    d->clip_x0 = 0; d->clip_y0 = 0; d->clip_x1 = 320; d->clip_y1 = 240;
+    int x0 = clampi(s->x, 0, 320), x1 = clampi(s->x + s->w, 0, 320), y0 = clampi(s->y, 0, 240), y1 = clampi(s->y + s->h, 0, 240);
+    if (x1 <= x0 || y1 <= y0) return;
+    d->rx = x0; d->ry = y0; d->rw = x1 - x0; d->rh = y1 - y0;
+    uint32_t sz = (uint32_t)(d->rw * d->rh);
+    if (l->used + sz > POOL) { l->full = true; return; }
+    d->under = l->used;
+    d->after = NONE;
+    l->used += sz;
+    snap(l, s->buffer, d, d->under);
+    l->n++;
+    bg_picture_t pic = { s->hash, s->pixels, s->w, s->h, false };
     want_art(&pic);
 }
 
@@ -860,6 +892,7 @@ bool hd_init(const char *pack_dir)
     if (on) floors_watch(on_floor_piece);
     if (on) glyphs_watch(on_glyph);
     if (on) darkens_watch(on_darken);
+    if (on) portraits_watch(on_portrait);
     if (on && *pack) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }
@@ -918,6 +951,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         const index_t *ix = (d->plain || d->text) && d->after != NONE ? index_of(d->hash) : NULL;
         hd[i] = ix && (d->text ? ready(d->hash, NULL, ix->w + 2 * GLYPH_PAD, ix->h + 2 * GLYPH_PAD)
                              : ready(d->hash, ix->px, ix->w, ix->h));
+        if (d->pic) hd[i] = d->after != NONE && ready(d->hash, NULL, d->pw, d->ph);
         ixs[i] = ix;
         if (d->after == NONE) continue;
         const uint16_t *u = &shown.pool[d->under], *a = &shown.pool[d->after];
@@ -1013,6 +1047,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         it->translucent = d->translucent;
         it->glow = d->glow;
         it->text = d->text;
+        it->pic = d->pic;
         it->clip_x0 = d->clip_x0; it->clip_y0 = d->clip_y0; it->clip_x1 = d->clip_x1; it->clip_y1 = d->clip_y1;
         it->order = i + 1;
         memcpy(it->palette, d->palette, sizeof it->palette);

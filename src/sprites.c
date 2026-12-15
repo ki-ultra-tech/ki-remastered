@@ -1025,6 +1025,39 @@ bool darkens_watch(darken_watch_fn fn)
     return ndk > 1 || hook_add(game.darken, on_darken, NULL);
 }
 
+/* A small picture (profile portrait), drawn at the routine's entry with a0 =
+   which one in portrait_tab, a2 and a3 = where (its top left), and a1 = 0
+   to put it half over what is there (the portraits not picked), else
+   whole. The routine draws only the part on the picture. */
+static portrait_watch_fn pt_watchers[MAX_WATCH];
+static int npt;
+
+static void on_portrait(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb, at;
+    int n = (int)c->r[4], x = (int)c->r[6], y = (int)c->r[7];
+    int16_t wh[2];
+    if (!hook_peek(game.portrait + 16, &op, 4) || op != game.portrait_op || n < 0 || n > 255 ||
+        !hook_peek(game.portrait_tab + 4u * (uint32_t)n, &at, 4) || !hook_peek(at, wh, 4) ||
+        !hook_peek(game.portrait_fb, &fb, 4)) return;
+    int w = wh[0], h = wh[1];
+    fb &= 0x1fffffff;
+    if (w <= 0 || h <= 0 || w > 64 || h > 64 || (fb != 0x30000 && fb != 0x58000)) return;
+    if (x + w <= 0 || x >= 320 || y + h <= 0 || y >= 240) return;
+    static uint16_t px[64 * 64];
+    if (!hook_peek(at + 8, px, (size_t)w * h * 2)) return;
+    portrait_draw_t d = { fb == 0x58000, sprite_hash(px, (size_t)w * h * 2), px, x, y, w, h, c->r[5] == 0 };
+    for (int k = 0; k < npt; k++) pt_watchers[k](&d);
+}
+
+bool portraits_watch(portrait_watch_fn fn)
+{
+    if (!game.portrait || npt == MAX_WATCH) return false;
+    pt_watchers[npt++] = fn;
+    return npt > 1 || hook_add(game.portrait, on_portrait, NULL);
+}
+
 /* A picture copied smaller (profile shrink): a1 x a2 pixels of the
    piccopy_src picture from a0 on, each nearest one of every 65536 / t3
    (16.16) across and down, to t2 on: as many pixels across as a1 x t3 /
@@ -1695,6 +1728,7 @@ static void save_backdrop(uint64_t h, const uint16_t *px, int width, int rows, b
 }
 
 static void capture_backdrop(const backdrop_draw_t *d) { save_backdrop(d->hash, d->pixels, d->width, d->rows, false); }
+static void capture_portrait(const portrait_draw_t *d) { save_backdrop(d->hash, d->pixels, d->w, d->h, false); }
 static void capture_bgframe(const bgframe_draw_t *d)
 {
     for (int i = 0; i < d->npics; i++) save_backdrop(d->pic[i].hash, d->pic[i].pixels, d->pic[i].width, d->pic[i].rows, d->pic[i].tiled);
@@ -1722,6 +1756,7 @@ void sprites_debug_init(void)
     backdrops_watch(capture_backdrop);
     bgframes_watch(capture_bgframe);
     floors_watch(capture_floor);
+    portraits_watch(capture_portrait);
 }
 
 // A palette block on the disk: 256 bytes on a 256-byte boundary, colour 0
