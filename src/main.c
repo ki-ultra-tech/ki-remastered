@@ -33,11 +33,13 @@
 #include "rec_build.h"
 #include "game.h"
 #include "training.h"
+#include "announcer.h"
 #include "launch.h"
 #include "picker.h"
 #include "sprites.h"
 #include "fx.h"
 #include "hd.h"
+#include "words.h"
 #include "video.h"
 #include "version.h"
 
@@ -335,6 +337,7 @@ void run_frame(void)
             remaining -= slice;
         }
     }
+    announcer_frame();          // reads the game's RAM only
 }
 
 void to_rgb(uint32_t *dst)
@@ -346,6 +349,7 @@ void to_rgb(uint32_t *dst)
             uint32_t r = (p & 31), g = (p >> 5) & 31, b = (p >> 10) & 31;
             dst[y * 320 + x] = (r << 19 | (r >> 2) << 16) | (g << 11 | (g >> 2) << 8) | (b << 3 | b >> 2);
         }
+    hd_words_native(dst);       // combo names the announcer says differently (words.h)
 }
 
 static void save_ppm(const char *path)
@@ -890,6 +894,7 @@ int main(int argc, char **argv)
     }
     if (!sound_init(sound_dir))
         report(false, "Some sound ROMs were not found in %s, so the game will run without sound.\n\n%s", sound_dir, files_help());
+    announcer_load();
     if (recomp_args) return recomp_snapshot(recomp_args[0], recomp_args[1], recomp_args[2]);
     check_files(rom_path, sound_dir);
     hw.dsw = getenv("KI2_DSW") ? (uint32_t)strtoul(getenv("KI2_DSW"), 0, 16) : config_dsw();
@@ -905,6 +910,7 @@ int main(int argc, char **argv)
         if (!hd_init(pack)) fprintf(stderr, "hd: no HD sprites for %s\n", game.title);
     }
     fx_init();                              // glow and soft shadows, if chosen
+    words_init();                           // combo names as the voice pack says them
     if (getenv("KI2_LOAD_MODULE")) {        // testing: a module built by hand
         char err[512];
         if (!rec_build_load_file(getenv("KI2_LOAD_MODULE"), err, sizeof err)) fprintf(stderr, "%s\n", err);

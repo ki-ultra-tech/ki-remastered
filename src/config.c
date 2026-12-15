@@ -25,6 +25,8 @@ static const char *const family_names[] = { "auto", "xbox", "playstation", "swit
 static const char *const scale_names[] = { "fit", "integer", "stretch", 0 };
 static const char *const pacing_names[] = { "auto", "audio", "vsync", 0 };
 static const char *const p2_health_names[] = { "full", "last_bar", "low", 0 };
+static const char *const announcer_names[] = { "arcade", "extended", "2013", 0 };
+static const char *const announcer_lines[] = { "new", "all", 0 };
 static const char *const blood_names[] = { "none", "low", "medium", "high", 0 };
 static const char *const blood_colour_names[] = { "red", "white", 0 };
 static const char *const filter_names[] = { "sharp", "smooth", "scanlines", "crt", 0 };
@@ -80,6 +82,7 @@ static void build_table(void)
     add_str("paths", "rom", cfg.rom, "", rom_help);
     add_str("paths", "disk", cfg.disk, "", disk_help);
     add_str("paths", "sound", cfg.sound, "", sound_help);
+    add_str("paths", "announcer", cfg.announcer_dir, "", "folder of the announcer voice pack; empty = announcer/ in the data folder");
 
     add("video", "fullscreen", T_BOOL, &cfg.fullscreen, "no", "start in fullscreen (toggle with the fullscreen hotkey or Alt+Enter)", 0);
     add("video", "fullscreen_exclusive", T_BOOL, &cfg.fullscreen_exclusive, "no", "exclusive fullscreen (sets the display mode) instead of borderless", 0);
@@ -109,6 +112,15 @@ static void build_table(void)
 
     add("audio", "volume", T_INT, &cfg.volume, "100", "0-100", 0);
     add("audio", "latency_ms", T_INT, &cfg.audio_latency_ms, "70", "audio buffer; lower = less delay, more risk of crackle", 0);
+    add("audio", "announcer_pack", T_BOOL, &cfg.announcer_pack, "no",
+        "the announcer's combo calls from your own WAV files in the announcer folder (see docs/announcer-voice-pack.md)", 0);
+    add("audio", "announcer_names", T_ENUM, &cfg.announcer_names, "extended",
+        "with the pack: arcade (the game's names, Triple to Killer), extended (the arcade's up to 15 hits, then the 2013 game's "
+        "Insane, Beastly, Crazy, Godlike) or 2013 (the 2013 game's by hit count, Triple, Quad, Solid... Godlike)", announcer_names);
+    add("audio", "announcer_lines", T_ENUM, &cfg.announcer_lines, "new",
+        "with the pack: new (the game's own line wherever it calls the right name; the pack for the rest) or all (every line the pack has)",
+        announcer_lines);
+    add("audio", "announcer_volume", T_INT, &cfg.announcer_volume, "100", "the pack's lines, in percent (0-400)", 0);
 
     add("system", "pause_unfocused", T_BOOL, &cfg.pause_unfocused, "no", "pause while the window is in the background", 0);
     add("system", "mute_unfocused", T_BOOL, &cfg.mute_unfocused, "no", "mute while the window is in the background", 0);

@@ -18,7 +18,8 @@ repository is public.
 
 - Never commit or ship anything made from the game files: ROM or disk data,
   RAM snapshots, translated code (`build/rec/`, `rec_*.c`, `cache/`), audio
-  recordings, screenshots and frame dumps, save states, sprite captures,
+  recordings, announcer voice packs (the 2013 game's audio is Microsoft's),
+  screenshots and frame dumps, save states, sprite captures,
   extracted backgrounds or floors, art packs (upscaled, AI-generated or
   redrawn art made from the games' art), or any binary built after
   `make recomp`. Docs are no exception: describe what the game does, or draw

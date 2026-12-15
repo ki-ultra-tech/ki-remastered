@@ -3,6 +3,7 @@
 #include "game.h"
 #include "mem.h"
 #include "sprites.h"
+#include "words.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,8 @@ typedef struct {
     bool text;                      // a letter (palette: hd_item_t's)
     bool pic;                       // a picture in its own colours, pw x ph
     int pw, ph;
+    const word_t *word;             // a combo's name drawn instead (words.h): erased as the
+    float wx0, wy0, wx1, wy1;       // game's picture, and the name put here
 } draw_t;
 
 #define NONE 0xffffffffu
@@ -72,15 +75,42 @@ static const index_t *index_of(uint64_t hash)
     return indices[i].hash ? &indices[i] : NULL;
 }
 
+// A slot for the hash's index, or NULL if it has one or the table is full.
+static index_t *new_index(uint64_t hash)
+{
+    uint32_t i = (uint32_t)(hash >> 51);
+    int tries = 0;
+    while (indices[i].hash && indices[i].hash != hash) {
+        i = (i + 1) & (INDEX_SLOTS - 1);
+        if (++tries == INDEX_SLOTS / 2) return NULL;    // full
+    }
+    return indices[i].hash ? NULL : &indices[i];
+}
+
+// Its index: the colour indices, spread a little into the transparent pixels.
+static void spread_index(index_t *ix, uint64_t hash, int w, int h, uint8_t *px)
+{
+    for (int pass = 0; pass < 2; pass++) {          // spread into transparent neighbours
+        uint8_t *nx = malloc((size_t)w * h);
+        memcpy(nx, px, (size_t)w * h);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                if (px[y * w + x] != 255) continue;
+                if (x > 0 && px[y * w + x - 1] != 255) nx[y * w + x] = px[y * w + x - 1];
+                else if (x < w - 1 && px[y * w + x + 1] != 255) nx[y * w + x] = px[y * w + x + 1];
+                else if (y > 0 && px[(y - 1) * w + x] != 255) nx[y * w + x] = px[(y - 1) * w + x];
+                else if (y < h - 1 && px[(y + 1) * w + x] != 255) nx[y * w + x] = px[(y + 1) * w + x];
+            }
+        free(px);
+        px = nx;
+    }
+    *ix = (index_t){ hash, w, h, px };
+}
+
 static void make_index(const sprite_draw_t *d)
 {
-    uint32_t i = (uint32_t)(d->hash >> 51);
-    int tries = 0;
-    while (indices[i].hash && indices[i].hash != d->hash) {
-        i = (i + 1) & (INDEX_SLOTS - 1);
-        if (++tries == INDEX_SLOTS / 2) return;     // full
-    }
-    if (indices[i].hash) return;
+    index_t *ix = new_index(d->hash);
+    if (!ix) return;
     int w = d->w, h = d->h;
     bool glow = sprite_is_glow_mode(d->mode);
     uint8_t *px = malloc((size_t)w * h);
@@ -116,21 +146,17 @@ static void make_index(const sprite_draw_t *d)
         }
         p = end;
     }
-    for (int pass = 0; pass < 2; pass++) {          // spread into transparent neighbours
-        uint8_t *nx = malloc((size_t)w * h);
-        memcpy(nx, px, (size_t)w * h);
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                if (px[y * w + x] != 255) continue;
-                if (x > 0 && px[y * w + x - 1] != 255) nx[y * w + x] = px[y * w + x - 1];
-                else if (x < w - 1 && px[y * w + x + 1] != 255) nx[y * w + x] = px[y * w + x + 1];
-                else if (y > 0 && px[(y - 1) * w + x] != 255) nx[y * w + x] = px[(y - 1) * w + x];
-                else if (y < h - 1 && px[(y + 1) * w + x] != 255) nx[y * w + x] = px[(y + 1) * w + x];
-            }
-        free(px);
-        px = nx;
-    }
-    indices[i] = (index_t){ d->hash, w, h, px };
+    spread_index(ix, d->hash, w, h, px);
+}
+
+// A combo's name drawn instead of a picture: its index from its colour indices.
+static void word_index(const word_t *wd)
+{
+    index_t *ix = new_index(wd->hash);
+    uint8_t *px = ix ? malloc((size_t)wd->w * wd->h) : NULL;
+    if (!px) return;
+    memcpy(px, wd->px, (size_t)wd->w * wd->h);
+    spread_index(ix, wd->hash, wd->w, wd->h, px);
 }
 
 static const uint16_t *buffer_pixels(int b) { return (const uint16_t *)&ram0[b ? 0x58000 : 0x30000]; }
@@ -391,6 +417,14 @@ static bool covers(const draw_t *d, const index_t *ix, int px, int py)
     return ix->px[y * ix->w + x] != 255;
 }
 
+// Covers, for erasing: a game's picture with a name drawn instead (words.h)
+// a column wider each side, as the blitter puts the pictures of names a
+// column left of where their origin says, their first column opaque.
+static bool erases(const draw_t *d, const index_t *ix, int px, int py)
+{
+    return covers(d, ix, px, py) || (d->word && (covers(d, ix, px + 1, py) || covers(d, ix, px - 1, py)));
+}
+
 static void on_draw(const sprite_draw_t *s)
 {
     list_t *l = begin(s->buffer);
@@ -438,6 +472,16 @@ static void on_draw(const sprite_draw_t *s)
     l->used += sz;
     snap(l, s->buffer, d, d->under);
     if (d->plain) make_index(s);
+    // a combo's name the announcer says differently (words.h): where the
+    // game's picture would go, by the name's own size and origin
+    if (d->plain && (d->word = words_instead(s))) {
+        const word_t *w = d->word;
+        d->wx0 = (float)(ox - w->ox * sx);
+        d->wx1 = (float)(d->wx0 + w->w * sx);
+        d->wy1 = (float)((s->y + (double)(w->oy - s->y_adjust) * s->sy) / 4096.0 + 1.0);
+        d->wy0 = (float)(d->wy1 - w->h * sy);
+        word_index(w);
+    }
     l->n++;
 }
 
@@ -959,33 +1003,22 @@ static bool near555(uint16_t a, uint16_t b, int by)
     return true;
 }
 
-int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
-               bool (*ready)(uint64_t, const uint8_t *, int, int),
-               uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd)
+// The cover map (hd_prepare) and last (1 + the last draw that wrote each
+// pixel), for the first n shown draws, hd[i]: draw i is drawn in HD.
+static void cover_map(uint8_t *cover, uint8_t *last, int n, const bool *hd, const index_t *const *ixs, const uint16_t *f)
 {
-    static uint16_t k[320 * 240];
-    static uint8_t last[320 * 240];               // 1 + the last draw that wrote a pixel
-    const uint16_t *f = video_base();
-    memcpy(k, f, sizeof k);
     memset(cover, 0, 320 * 240);
-    memset(last, 0, sizeof last);
-    int n = on ? shown.n : 0;
-    bool hd[MAX_DRAWS];
-    const index_t *ixs[MAX_DRAWS];
+    memset(last, 0, 320 * 240);
     for (int i = 0; i < n; i++) {
         const draw_t *d = &shown.d[i];
-        const index_t *ix = (d->plain || d->text) && d->after != NONE ? index_of(d->hash) : NULL;
-        hd[i] = ix && (d->text ? ready(d->hash, NULL, ix->w + 2 * GLYPH_PAD, ix->h + 2 * GLYPH_PAD)
-                             : ready(d->hash, ix->px, ix->w, ix->h));
-        if (d->pic) hd[i] = d->after != NONE && ready(d->hash, NULL, d->pw, d->ph);
-        ixs[i] = ix;
+        const index_t *ix = ixs[i];
         if (d->after == NONE) continue;
         const uint16_t *u = &shown.pool[d->under], *a = &shown.pool[d->after];
         for (int y = 0; y < d->rh; y++)
             for (int x = 0; x < d->rw; x++) {
                 int j = y * d->rw + x;
                 if (u[j] == a[j]) continue;
-                if (hd[i] && !covers(d, ix, d->rx + x, d->ry + y)) continue;
+                if (hd[i] && !erases(d, ix, d->rx + x, d->ry + y)) continue;
                 int p = (d->ry + y) * 320 + d->rx + x;
                 last[p] = (uint8_t)(i + 1);
                 if (!hd[i]) cover[p] = (uint8_t)(i + 1);
@@ -998,6 +1031,144 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         int x = p % 320 - d->rx, y = p / 320 - d->ry;
         if (shown.pool[d->after + (uint32_t)(y * d->rw + x)] != f[p]) cover[p] = 255;
     }
+}
+
+static int clampf(double v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : (int)v; }
+
+// The colour draw d put at picture pixel (x, y), from its index; false if none.
+static bool colour_at(const draw_t *d, const index_t *ix, int x, int y, uint16_t *c)
+{
+    float u = (x + 0.5f - d->x0) * ix->w / (d->x1 - d->x0), v = (y + 0.5f - d->y0) * ix->h / (d->y1 - d->y0);
+    if (u < 0 || v < 0 || u >= ix->w || v >= ix->h) return false;
+    int px = d->mirrored ? ix->w - 1 - (int)u : (int)u;
+    uint8_t i = ix->px[(int)v * ix->w + px];
+    if (i >= 128) return false;
+    *c = d->palette[i];
+    return true;
+}
+
+// How see-through draws (half each) and glowing ones (added) mix their
+// colour c with what is under them.
+static uint16_t mix(const draw_t *d, uint16_t under, uint16_t c)
+{
+    if (!d->glow) return (uint16_t)(((under & 0x7bde) + (c & 0x7bde)) >> 1);
+    uint16_t v = 0;
+    for (int ch = 0; ch < 15; ch += 5) {
+        int s = (under >> ch & 31) + (c >> ch & 31);
+        v |= (uint16_t)((s > 31 ? 31 : s) << ch);
+    }
+    return v;
+}
+
+/* A combo's name drawn instead of the game's picture (words.h) at the
+   game's resolution, into k (the picture, BGR555, with the HD draws
+   erased): the picture erased, the name put in its place with its palette,
+   and the draws after it that aren't drawn in HD done again over it where
+   they mix with what is under them (the flash as a name comes up); where
+   one covers it, or the pixels aren't as the draws say, they stay. The
+   cover map is updated. */
+static void swap_word(int i, const index_t *const *ixs, const bool *hd, int n, uint16_t *k, uint8_t *cover)
+{
+    const draw_t *d = &shown.d[i];
+    const word_t *w = d->word;
+    const uint16_t *ui = &shown.pool[d->under], *ai = &shown.pool[d->after];
+    int nx0 = clampf(floor(d->wx0), clampi(d->clip_x0, 0, 320), 320), nx1 = clampf(ceil(d->wx1), 0, clampi(d->clip_x1, 0, 320));
+    int ny0 = clampf(floor(d->wy0), clampi(d->clip_y0, 0, 240), 240), ny1 = clampf(ceil(d->wy1), 0, clampi(d->clip_y1, 0, 240));
+    int x0 = nx0 < d->rx ? nx0 : d->rx, x1 = nx1 > d->rx + d->rw ? nx1 : d->rx + d->rw;
+    int y0 = ny0 < d->ry ? ny0 : d->ry, y1 = ny1 > d->ry + d->rh ? ny1 : d->ry + d->rh;
+    // the later draws over it
+    int later[MAX_DRAWS], nl = 0;
+    for (int j = i + 1; j < n; j++) {
+        const draw_t *o = &shown.d[j];
+        if (!hd[j] && o->after != NONE && o->rx < x1 && x0 < o->rx + o->rw && o->ry < y1 && y0 < o->ry + o->rh) later[nl++] = j;
+    }
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) {
+            int p = y * 320 + x, ji = -1;
+            bool in_i = x >= d->rx && x < d->rx + d->rw && y >= d->ry && y < d->ry + d->rh;
+            if (in_i) ji = (y - d->ry) * d->rw + x - d->rx;
+            // what each later draw did here: it must mix, and be redone
+            int over[MAX_DRAWS], no = 0;
+            bool whole = false;
+            for (int m = 0; m < nl && !whole; m++) {
+                const draw_t *o = &shown.d[later[m]];
+                if (x < o->rx || x >= o->rx + o->rw || y < o->ry || y >= o->ry + o->rh) continue;
+                int jo = (y - o->ry) * o->rw + x - o->rx;
+                if (shown.pool[o->under + (uint32_t)jo] == shown.pool[o->after + (uint32_t)jo]) continue;
+                uint16_t c;
+                whole = !(o->translucent || o->glow) || !ixs[later[m]] || !colour_at(o, ixs[later[m]], x, y, &c) ||
+                        (mix(o, shown.pool[o->under + (uint32_t)jo], c) & 0x7fff) != (shown.pool[o->after + (uint32_t)jo] & 0x7fff);
+                over[no++] = later[m];
+            }
+            if (whole) continue;
+            // what was there after the game's picture, and instead
+            uint16_t was = in_i ? ai[ji] : no ? shown.pool[shown.d[over[0]].under + (uint32_t)((y - shown.d[over[0]].ry) * shown.d[over[0]].rw + x - shown.d[over[0]].rx)] : k[p];
+            uint16_t now = was;
+            bool name = false;
+            float fu = (x + 0.5f - d->wx0) * w->w / (d->wx1 - d->wx0), fv = (y + 0.5f - d->wy0) * w->h / (d->wy1 - d->wy0);
+            if (x >= nx0 && x < nx1 && y >= ny0 && y < ny1 && fu >= 0 && fv >= 0 && fu < w->w && fv < w->h &&
+                w->px[(int)fv * w->w + (int)fu] != 255) {
+                now = d->palette[w->px[(int)fv * w->w + (int)fu]];
+                name = true;
+            } else if (in_i && ui[ji] != ai[ji] && erases(d, ixs[i], x, y)) now = ui[ji];
+            for (int m = 0; m < no; m++) {
+                const draw_t *o = &shown.d[over[m]];
+                uint16_t c;
+                colour_at(o, ixs[over[m]], x, y, &c);
+                was = mix(o, was, c);
+                now = mix(o, now, c);
+            }
+            if ((was & 0x7fff) != (k[p] & 0x7fff)) continue;    // something else drew here
+            k[p] = now;
+            if (!no) cover[p] = name ? (uint8_t)(i + 1) : cover[p] == i + 1 ? 0 : cover[p];
+        }
+}
+
+void hd_words_native(uint32_t *picture)
+{
+    int n = on ? shown.n : 0, i = 0;
+    while (i < n && !(shown.d[i].word && shown.d[i].after != NONE)) i++;
+    if (i == n) return;
+    static uint16_t k[320 * 240];
+    static uint8_t cover[320 * 240], last[320 * 240];
+    static bool hd[MAX_DRAWS];
+    static const index_t *ixs[MAX_DRAWS];
+    const uint16_t *f = video_base();
+    memcpy(k, f, sizeof k);
+    for (int j = 0; j < n; j++) {
+        const draw_t *d = &shown.d[j];
+        ixs[j] = (d->plain || d->text) && d->after != NONE ? index_of(d->hash) : NULL;
+    }
+    cover_map(cover, last, n, hd, ixs, f);
+    for (; i < n; i++)
+        if (shown.d[i].word && ixs[i] && shown.d[i].after != NONE) swap_word(i, ixs, hd, n, k, cover);
+    for (int p = 0; p < 320 * 240; p++)
+        if (k[p] != f[p]) picture[p] = xrgb(k[p]);
+}
+
+int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
+               bool (*ready)(uint64_t, const uint8_t *, int, int),
+               uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd)
+{
+    static uint16_t k[320 * 240];
+    static uint8_t last[320 * 240];               // 1 + the last draw that wrote a pixel
+    const uint16_t *f = video_base();
+    memcpy(k, f, sizeof k);
+    int n = on ? shown.n : 0;
+    static bool hd[MAX_DRAWS];
+    static const index_t *ixs[MAX_DRAWS];
+    for (int i = 0; i < n; i++) {
+        const draw_t *d = &shown.d[i];
+        const index_t *ix = (d->plain || d->text) && d->after != NONE ? index_of(d->hash) : NULL;
+        // a name drawn instead: its own art and index
+        const index_t *wix = ix && d->word ? index_of(d->word->hash) : NULL;
+        hd[i] = ix && (d->text ? ready(d->hash, NULL, ix->w + 2 * GLYPH_PAD, ix->h + 2 * GLYPH_PAD)
+                       : d->word ? wix && ready(d->word->hash, wix->px, wix->w, wix->h)
+                       : ready(d->hash, ix->px, ix->w, ix->h));
+        if (d->pic) hd[i] = d->after != NONE && ready(d->hash, NULL, d->pw, d->ph);
+        ixs[i] = ix;
+    }
+    cover_map(cover, last, n, hd, ixs, f);
     // shadows over a backdrop's pixels, as it drew them: erased, and the
     // backdrop darkened there instead
     memset(bd_dark, 0, 320 * 240);
@@ -1024,9 +1195,12 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         for (int y = 0; y < d->rh; y++)
             for (int x = 0; x < d->rw; x++) {
                 int j = y * d->rw + x, p = (d->ry + y) * 320 + d->rx + x;
-                if (u[j] != a[j] && k[p] == a[j] && covers(d, ixs[i], d->rx + x, d->ry + y)) k[p] = u[j];
+                if (u[j] != a[j] && k[p] == a[j] && erases(d, ixs[i], d->rx + x, d->ry + y)) k[p] = u[j];
             }
     }
+    // names drawn instead whose art isn't in (yet): at the game's resolution
+    for (int i = 0; i < n; i++)
+        if (shown.d[i].word && !hd[i] && ixs[i]) swap_word(i, ixs, hd, n, k, cover);
     for (int p = 0; p < 320 * 240; p++) picture[p] = xrgb(k[p]);
     // where the picture (without the HD sprites) still shows a backdrop
     *nbd = on ? shown.nb : 0;
@@ -1068,8 +1242,9 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         if (!hd[i]) continue;
         const draw_t *d = &shown.d[i];
         hd_item_t *it = &items[m++];
-        it->hash = d->hash;
+        it->hash = d->word ? d->word->hash : d->hash;
         it->x0 = d->x0; it->y0 = d->y0; it->x1 = d->x1; it->y1 = d->y1;
+        if (d->word) { it->x0 = d->wx0; it->y0 = d->wy0; it->x1 = d->wx1; it->y1 = d->wy1; }
         if (d->text) { it->x0 -= GLYPH_PAD; it->y0 -= GLYPH_PAD; it->x1 += GLYPH_PAD; it->y1 += GLYPH_PAD; }
         it->mirrored = d->mirrored;
         it->translucent = d->translucent;

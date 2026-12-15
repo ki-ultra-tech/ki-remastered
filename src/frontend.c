@@ -7,6 +7,7 @@
 #include "config.h"
 #include "controller_labels.h"
 #include "fx.h"
+#include "words.h"
 #include "ide.h"
 #include "machine.h"
 #include "mem.h"
@@ -19,6 +20,7 @@
 #include "launch.h"
 #include "icon.h"
 #include "adjust.h"
+#include "announcer.h"
 #include "rec_build.h"
 #include "rec.h"
 #include "game.h"
@@ -688,7 +690,7 @@ enum { G_FULLSCREEN, G_MODE, G_WINDOW, G_SCALE, G_SHADER, G_PARAMS, G_GLOW, G_SH
 // Controls
 enum { C_P1PAD, C_P2PAD, C_P1, C_P2, C_PAD, C_HOTKEYS, C_PADHOT, C_SOCD, C_RUMBLE, C_DEADZONE, C_P1LABELS, C_P2LABELS, C_BACK, C_COUNT };
 // Game & system
-enum { S_VOLUME, S_MUTE_BG, S_PAUSE_BG, S_VERSION, S_DIFFICULTY, S_FREEPLAY, S_BLOOD, S_BLOODCOL, S_FINISH, S_DEMO, S_DISK, S_AUTOCOIN, S_RUNAHEAD, S_REWIND, S_BACK, S_COUNT };
+enum { S_VOLUME, S_MUTE_BG, S_PAUSE_BG, S_VERSION, S_DIFFICULTY, S_FREEPLAY, S_BLOOD, S_BLOODCOL, S_FINISH, S_DEMO, S_ANNOUNCER, S_DISK, S_AUTOCOIN, S_RUNAHEAD, S_REWIND, S_BACK, S_COUNT };
 // Practice
 enum { T_TRAINING, T_REFILL, T_P2HEALTH, T_POWER, T_INPUTS, T_RECORD, T_PLAY, T_BACK, T_COUNT };
 // Netplay
@@ -794,6 +796,7 @@ static bool row_hidden(int row)
     if (row == S_AUTOCOIN) return !game.credits;
     if (row == S_BLOODCOL) return !game.has_blood_colour;
     if (row == S_DIFFICULTY) return !game.adj_len;
+    if (row == S_ANNOUNCER) return !game.combo_sounds[11];
     return false;
 }
 
@@ -946,6 +949,9 @@ static void draw_menu(uint32_t *out)
         snprintf(b[S_BLOODCOL], 72, "Blood colour\t< %s >%s", cfg.blood_colour ? "White" : "Red", pending ? "*" : "");
         snprintf(b[S_FINISH], 72, "Finishing moves\t%s", onoff[cfg.finishing_moves]);
         snprintf(b[S_DEMO], 72, "Attract-mode sound\t%s", onoff[cfg.demo_sounds]);
+        snprintf(b[S_ANNOUNCER], 72, "Combo announcer\t< %s >", !cfg.announcer_pack ? "Original" :
+                 !announcer_on() ? "Voice pack: none found" : cfg.announcer_names == 2 ? "2013 names, all from pack" :
+                 cfg.announcer_names == 0 ? "Arcade names, all from pack" : "Original + 2013 names past 15 hits");
         snprintf(b[S_DISK], 72, "Disk loading\t< %s >", cfg.disk_speed ? "Instant" : "Original drive");
         snprintf(b[S_AUTOCOIN], 72, "Auto-coin\t%s", cfg.free_play ? "(free play)" : onoff[cfg.auto_coin]);
         int ra = cfg.run_ahead < 0 ? 0 : cfg.run_ahead > 2 ? 2 : cfg.run_ahead;
@@ -1214,6 +1220,17 @@ static void menu_change(int dir)
         case S_BLOODCOL: cfg.blood_colour = !cfg.blood_colour; break;
         case S_FINISH: cfg.finishing_moves = !cfg.finishing_moves; break;
         case S_DEMO: cfg.demo_sounds = !cfg.demo_sounds; break;
+        case S_ANNOUNCER: {     // original; its lines + the 2013 names past 15 hits; 2013 names; arcade names from the pack
+            static const int names[4] = { 1, 1, 2, 0 };
+            int c = !cfg.announcer_pack ? 0 : cfg.announcer_names == 2 ? 2 : cfg.announcer_names == 0 ? 3 : 1;
+            cycle(&c, 4, d);
+            cfg.announcer_pack = c > 0;
+            cfg.announcer_names = names[c];
+            cfg.announcer_lines = c >= 2;
+            if (!announcer_load() && cfg.announcer_pack) osd_message("No announcer lines found: see docs/announcer-voice-pack.md");
+            words_init();
+            break;
+        }
         case S_DISK:
             if (in_netplay()) { not_in_netplay(); return; }
             cfg.disk_speed = !cfg.disk_speed;

@@ -87,6 +87,10 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
                bool (*ready)(uint64_t hash, const uint8_t *index, int w, int h),
                uint8_t *bd_mask, int16_t *bd_src, uint8_t *bd_dark, hd_backdrop_t *bds, int *nbd);
 
+// Without art: the combo names drawn instead of the game's (words.h), at
+// the game's resolution, into the picture being presented (xrgb 320x240).
+void hd_words_native(uint32_t *picture);
+
 // The blitter's draws in the picture being presented, in order, for the
 // effects drawn over it (fx.h): what kind each is, where it went, and the
 // framebuffer in its rectangle before and after it (rw x rh pixels).

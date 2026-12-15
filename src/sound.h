@@ -15,3 +15,10 @@ int    sound_fetch(int16_t *out, int max);
 size_t sound_state(uint8_t *buf, bool load);   // board + DSP, for save states
 void   sound_power_on(void);
 int    sound_code_images(adsprec_image_t *out, int max);   // to translate; 0 without the ROMs
+
+// The announcer voice pack (announcer.h). Lines it replaces are kept out of
+// what is heard, never out of the emulation: a copy of the board that isn't
+// sent the call plays instead while the game's line lasts.
+void   sound_watch_calls(bool on);     // look for the pack's calls in the commands sent
+int    sound_voice_playing(void);      // the pack's line playing now, -1 if none
+void   sound_voice_start(int line);    // play a line the game itself doesn't say
