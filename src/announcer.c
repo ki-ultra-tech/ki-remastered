@@ -30,10 +30,10 @@ static const tier_t tiers_2013[] = {
     { 16, L_INSANE }, { 18, L_BEASTLY }, { 21, L_KING }, { 24, L_CRAZY }, { 27, L_KILLER }, { 30, L_GODLIKE },
     { 0, 0 }
 };
-// ...and the arcade's up to 15 hits, then the 2013 game's new names at its
-// counts, Killer between them (`extended`).
+// ...and the arcade's up to 15 hits, then the 2013 game's new names, three
+// hits each and none of the arcade's said again (`extended`).
 static const tier_t tiers_extended[] = {
-    { 16, L_INSANE }, { 18, L_BEASTLY }, { 21, L_KILLER }, { 24, L_CRAZY }, { 27, L_KILLER }, { 30, L_GODLIKE },
+    { 16, L_INSANE }, { 19, L_BEASTLY }, { 22, L_CRAZY }, { 25, L_GODLIKE },
     { 0, 0 }
 };
 

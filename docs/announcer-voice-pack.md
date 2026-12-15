@@ -20,9 +20,10 @@ default, and the emulation is the same with it on or off.
    and the row is shown in both games:
    - **Original**: the game's lines only.
    - **Original + 2013 names past 15 hits** (`extended`, `new`): the game's
-     lines up to 15 hits, then Insane, Beastly, Crazy and Godlike at the
-     2013 game's counts, and the game's Killer between them. In UltraCombo
-     2 every name comes from the pack.
+     lines up to 15 hits, then Insane, Beastly, Crazy and Godlike, three
+     hits each, closer together than in the 2013 game so that none of the
+     game's names is said again past 15. In UltraCombo 2 every name comes
+     from the pack.
    - **2013 names, all from pack** (`2013`, `all`).
    - **Arcade names, all from pack** (`arcade`, `all`).
 3. The log (`ki1.log`, `ki2.log`) says what was found:
@@ -58,12 +59,12 @@ adjusts from there. Trim any silence before the line so it comes in on time.
 | `extreme.wav` | | | 10-11 |
 | `awesome.wav` | 8 | 8 | 12-13 |
 | `monster.wav` | 10 | 10 | 14-15 |
-| `insane.wav` | | 16-17 | 16-17 |
-| `beastly.wav` | | 18-20 | 18-20 |
+| `insane.wav` | | 16-18 | 16-17 |
+| `beastly.wav` | | 19-21 | 18-20 |
 | `king.wav` | 11 | 11 | 21-23 |
-| `crazy.wav` | | 24-26 | 24-26 |
-| `killer.wav` | 12 or more | 12-15, 21-23, 27-29 | 27-29 |
-| `godlike.wav` | | 30 or more | 30 or more |
+| `crazy.wav` | | 22-24 | 24-26 |
+| `killer.wav` | 12 or more | 12-15 | 27-29 |
+| `godlike.wav` | | 25 or more | 30 or more |
 | `ultra.wav` | an Ultra | an Ultra | an Ultra |
 | `combo-breaker.wav` | a combo breaker | a combo breaker | a combo breaker |
 
@@ -223,12 +224,12 @@ each line, so each call can be told apart in a recording.
 - Names on screen: a headless run with `KI2_HD=PACK KI2_HD_SHOT=F,...`
   writes those frames in HD (`hd_<F>.png`) and at the game's resolution
   (`frame_<F>.ppm`); without a pack, `--headless F` writes the last frame
-  (`frame_last.ppm`, in the working folder). Poke 10, 12, 18 and 1e hits
+  (`frame_last.ppm`, in the working folder). Poke 10, 13, 16 and 19 hits
   (hex) for Insane, Beastly, Crazy and Godlike, and use the second
   player's display (`F:87b63:HITS,F:87b62:89`) as well: the names are
-  centred on each player's side. Check the frames as the name comes up (the flash, about
-  20 frames) and as it shrinks away. The regression hash must not change
-  with `video.hd_sprites` on or off. These frames are the game's art:
+  centred on each player's side. Check the frames as the name comes up
+  (the flash, about 20 frames) and as it shrinks away. The regression
+  hash must not change with `video.hd_sprites` on or off. These frames are the game's art:
   never commit them.
 - Run-ahead: a headless run with `--runahead 2` should give the same audio
   as one without, when the speculative frames' audio is thrown away as the
