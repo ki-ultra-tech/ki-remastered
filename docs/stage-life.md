@@ -29,7 +29,7 @@ What each stage gets:
 |---|---|
 | The boxing gym | dust in the lamplight |
 | The library | dust in the firelight, warm haze |
-| The street | rain, grey mist on the road |
+| The street | rain, and nothing else |
 | The temple in the snow (Glacius's) | heavy snow |
 | The castle's bridge | dust, mist |
 | The canyon at sunset | blowing dust, heat shimmer |
