@@ -325,21 +325,21 @@ static void drawn_over(const list_t *l, int b)
     }
 }
 
-// A new still covers the others' pixels where they overlap; one it covers
-// whole is gone.
-static void cover_stills(int b, const still_t *by)
+// A new still (px, w x rows at x0, y0) covers the others' pixels where they
+// overlap; one it covers whole is gone, unless it's added over them.
+static void cover_stills(int b, const still_t *by, int x0, int y0, int w, int rows, const uint16_t *px, bool add)
 {
     for (int i = 0; i < STILLS; i++) {
         still_t *m = &stills[b][i];
         if (!m->has || m == by) continue;
-        if (!by->add && by->x0 <= m->x0 && by->y0 <= m->y0 && by->x0 + by->w >= m->x0 + m->w && by->y0 + by->rows >= m->y0 + m->rows) {
+        if (!add && x0 <= m->x0 && y0 <= m->y0 && x0 + w >= m->x0 + m->w && y0 + rows >= m->y0 + m->rows) {
             m->has = false;
             continue;
         }
-        for (int y = 0; y < by->rows; y++)
-            for (int x = 0; x < by->w; x++) {
-                int mx = by->x0 + x - m->x0, my = by->y0 + y - m->y0;
-                if (mx >= 0 && my >= 0 && mx < m->w && my < m->rows) m->px[my * m->w + mx] = by->px[y * by->w + x];
+        for (int y = 0; y < rows; y++)
+            for (int x = 0; x < w; x++) {
+                int mx = x0 + x - m->x0, my = y0 + y - m->y0;
+                if (mx >= 0 && my >= 0 && mx < m->w && my < m->rows) m->px[my * m->w + mx] = px[y * w + x];
             }
     }
 }
@@ -547,6 +547,11 @@ static void want_art(const bg_picture_t *pic)
 static void on_bgframe(const bgframe_draw_t *s)
 {
     for (int k = 0; k < s->npics; k++) want_art(&s->pic[k]);
+    // a still's pixels are in what it was drawn over before the check for
+    // which stills are still there (the bios' box, drawn before anything
+    // else that's watched)
+    if (s->still && !s->add)
+        cover_stills(s->buffer, NULL, s->x0, s->y0, s->pic[0].width, s->pic[0].rows, s->pic[0].pixels, false);
     list_t *l = begin(s->buffer);
     if (s->add) {                       // over what is there: the movie's frame has it now
         const bg_picture_t *pic = &s->pic[0];
@@ -560,7 +565,7 @@ static void on_bgframe(const bgframe_draw_t *s)
                 a->px[y * a->w + x] = s->pixels[p];
                 if (l->bd_layer[p]) l->bd[p] = s->pixels[p];
             }
-        cover_stills(s->buffer, a);
+        cover_stills(s->buffer, a, a->x0, a->y0, a->w, a->rows, a->px, true);
         put_still(l, a);
         return;
     }
@@ -581,7 +586,7 @@ static void on_bgframe(const bgframe_draw_t *s)
         m->x0 = s->x0; m->y0 = s->y0; m->seq = ++still_seq;
         memcpy(m->px, pic->pixels, (size_t)pic->width * pic->rows * 2);
         memset(m->over, 0, sizeof m->over);
-        cover_stills(s->buffer, m);
+        cover_stills(s->buffer, m, m->x0, m->y0, m->w, m->rows, m->px, false);
         put_still(l, m);
         return;
     }
