@@ -295,6 +295,8 @@ They are the game's art (never commit them).
 `KI2_HD_SHOT=F1,F2,...` in headless runs writes `hd_<F>.png` at 3840x2160 (offscreen GL) and `frame_<F>.ppm`;
 `KI2_HD_WAIT=1` loads all art at once instead of on the worker thread, `KI2_HD_BUDGET_MB` the GPU memory for art (1024),
 `KI2_HD_STATS=1` prints how many sprites and backdrops were drawn in HD every 120 presented frames.
+`KI2_HD_NATIVE=F1,F2,...` writes `native_<F>.png` and prints the pixels that still show as the game drew them, by why (docs/hd-coverage.md);
+it and `KI2_HD_SHOT` also take `A-B/N`, every Nth frame from A to B.
 With glow, soft shadows or stage life on (`video.glow`, `video.soft_shadows`, `video.stage_life`), `KI2_HD_SHOT` includes them,
 and `KI2_FX_DEBUG=1` lists each presented frame's glow draws, `KI2_LIFE_DEBUG=1` the stage stage life reads each second and each landing it sees.
 The emulation never reads anything of the HD code: the regression hash is the same with it on.

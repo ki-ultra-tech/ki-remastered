@@ -13,6 +13,7 @@ is the players' manual; CLAUDE.md is the guide to the code.
 | [controls.md](controls.md) | Keyboard, gamepads, hotkeys, choosing each player's pad, rumble |
 | [shaders.md](shaders.md) | Built-in filters and libretro shader presets |
 | [hd-art.md](hd-art.md) | The games' art redrawn at full resolution from a pack upscaled on the player's PC |
+| [hd-coverage.md](hd-coverage.md) | Finding what still shows at the game's resolution with HD on, and why (debugging) |
 | [glow-and-soft-shadows.md](glow-and-soft-shadows.md) | A soft glow round fires and sparks, and the fighters' shadows with soft edges |
 | [frame-pacing.md](frame-pacing.md) | Timing frames by the display or the sound card; the performance overlay |
 | [save-states.md](save-states.md) | Save states, rewind and run-ahead |
