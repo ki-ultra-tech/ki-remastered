@@ -479,9 +479,10 @@ again.
 The pack goes in `hd/ki1` or `hd/ki2` beside the program (in the data
 folder), and `hd_sprites = yes` in the `[video]` section turns it on. Each
 sprite keeps the game's colours as they change (fades, flashes, costumes).
-Killer Instinct's combo names (Triple to Killer, and a voice pack's names)
-don't use the pack: at 13 pixels tall the upscalers make them lumpy, so
-new chrome is made for them from their own pixels instead.
+Killer Instinct's chrome lettering (the combo names and a voice pack's,
+Ready, the clock, the hit count, the VS screen's Vs, the high-score
+tables) doesn't use the pack: at that size the upscalers make it lumpy, so
+new chrome is made for it from its own pixels instead.
 
 Most stages play their background from a video made of a few pictures of
 the stage, and Killer Instinct 2's other stages have a floor of textured

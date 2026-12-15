@@ -11,7 +11,8 @@
 #include <string.h>
 
 #define MAX_PICS 16                 // as combo_word_names
-#define MAX_WORDS 64                // names of each bank seen, the game's own included
+#define MAX_WORDS 192               // names of each bank seen, the game's own included, and
+                                    // the other chrome pictures (profile chrome_sprites)
 #define MAX_PIECES 64
 
 typedef struct { int pic, x0, y0, x1, y1, dx, dy; } piece_t;   // dx, dy: in the name
@@ -19,10 +20,12 @@ typedef struct { int pic, x0, y0, x1, y1, dx, dy; } piece_t;   // dx, dy: in the
 // A name to show, made once for each bank it is made from. Never freed:
 // hd_gl.c's loader reads them.
 typedef struct {
-    int line;                       // the announcer's; -1 - picture: the game's own name
+    int line;                       // the announcer's; -1 - picture: the game's own name;
+                                    // CHROME: another chrome picture, bank its place in the list
     uint32_t bank;
     uint16_t pal[128];              // the colours it was first drawn in (its HD art's)
     bool none;                      // it can't be shown
+    bool own;                       // in chrome of its own colours, not combo_chrome's
     word_t w;
     int npieces;
     piece_t piece[MAX_PIECES];
@@ -32,6 +35,8 @@ typedef struct {
     int pic_ox[MAX_PICS], pic_oy[MAX_PICS], pic_w[MAX_PICS], pic_h[MAX_PICS];
     uint8_t *pic_px[MAX_PICS];
 } entry_t;
+
+#define CHROME (-1000)
 
 static entry_t cache[MAX_WORDS];
 static int ncache;
@@ -43,10 +48,11 @@ bool words_wanted(void)
 
 // Drawing art from a pack: then every name is drawn in HD in chrome made
 // from its own pixels (chrome.h), the game's own too, not from the pack's
-// art of it, which is lumpy at 13 pixels tall.
+// art of it, which is lumpy at 13 pixels tall; so are the game's other
+// chrome pictures (profile chrome_sprites).
 static bool lettering(void)
 {
-    return hd_enabled() && game.combo_words;
+    return hd_enabled() && (game.combo_words || game.chrome_sprites_n);
 }
 
 void words_init(void)
@@ -73,16 +79,12 @@ static int bank(uint32_t *base, uint32_t *at)
     return n;
 }
 
-// Picture i of the bank into e: its colour indices, as the blitter reads
-// them (sprites.h), the right way up.
-static bool picture(entry_t *e, int i, const uint32_t *at)
+// Sprite d (size bytes) into picture i of e: its colour indices, as the
+// blitter reads them (sprites.h), the right way up.
+static bool decode(entry_t *e, int i, const uint8_t *d, uint32_t size)
 {
-    if (e->pic_px[i]) return true;
-    const uint8_t *d = &ram2[at[i]];
-    bool glow;
-    uint32_t size = sprite_check(d, RAM2_SIZE - at[i], &glow);
-    if (!size || glow) return false;
     int w = (int16_t)(d[4] | d[5] << 8), h = (int16_t)(d[6] | d[7] << 8);
+    if (w <= 0 || h <= 0) return false;
     uint8_t *px = malloc((size_t)w * h);
     if (!px) return false;
     memset(px, 255, (size_t)w * h);
@@ -109,6 +111,16 @@ static bool picture(entry_t *e, int i, const uint32_t *at)
     e->pic_h[i] = h;
     e->pic_px[i] = px;
     return true;
+}
+
+// Picture i of the bank into e.
+static bool picture(entry_t *e, int i, const uint32_t *at)
+{
+    if (e->pic_px[i]) return true;
+    const uint8_t *d = &ram2[at[i]];
+    bool glow;
+    uint32_t size = sprite_check(d, RAM2_SIZE - at[i], &glow);
+    return size && !glow && decode(e, i, d, size);
 }
 
 static const combo_letter_t *letter(char c)
@@ -177,7 +189,10 @@ static bool own(entry_t *e, int i, const uint32_t *at)
 static bool make(entry_t *e, const uint32_t *at, int n)
 {
     bool ok = false;
-    if (e->line < 0) {
+    if (e->line == CHROME) {
+        ok = own(e, 0, at);
+        e->w.same = true;
+    } else if (e->line < 0) {
         ok = own(e, -1 - e->line, at);
         e->w.same = true;
     } else {
@@ -193,19 +208,47 @@ static bool make(entry_t *e, const uint32_t *at, int n)
     return true;
 }
 
-static const entry_t *word_for(int line, uint32_t base, const uint32_t *at, int n, const uint16_t *pal)
+static entry_t *find(int line, uint32_t base)
 {
     for (int i = 0; i < ncache; i++)
         if (cache[i].line == line && cache[i].bank == base) return &cache[i];
+    return NULL;
+}
+
+static entry_t *add(int line, uint32_t base, const uint16_t *pal)
+{
     if (ncache == MAX_WORDS) return NULL;
-    entry_t *e = &cache[ncache];
+    entry_t *e = &cache[ncache++];
     memset(e, 0, sizeof *e);
     e->line = line;
     e->bank = base;
     memcpy(e->pal, pal, sizeof e->pal);
-    e->none = !make(e, at, n);
-    ncache++;
     return e;
+}
+
+static const entry_t *word_for(int line, uint32_t base, const uint32_t *at, int n, const uint16_t *pal)
+{
+    entry_t *e = find(line, base);
+    if (e || !(e = add(line, base, pal))) return e;
+    e->none = !make(e, at, n);
+    return e;
+}
+
+// Another of the game's chrome pictures (profile chrome_sprites): drawn the
+// same way as the names, in chrome made from its pixels.
+static const word_t *chrome_picture(const sprite_draw_t *s)
+{
+    int i = 0;
+    while (i < game.chrome_sprites_n && game.chrome_sprites[i].hash != s->hash) i++;
+    if (i == game.chrome_sprites_n) return NULL;
+    bool glow;
+    if (!sprite_check(s->data, s->size, &glow) || glow) return NULL;   // glows are another format
+    entry_t *e = find(CHROME, (uint32_t)i);
+    if (!e && (e = add(CHROME, (uint32_t)i, s->palette))) {
+        e->own = game.chrome_sprites[i].own;
+        e->none = !decode(e, 0, s->data, s->size) || !make(e, NULL, 0);
+    }
+    return e && !e->none ? &e->w : NULL;
 }
 
 const word_t *words_instead(const sprite_draw_t *s)
@@ -213,9 +256,9 @@ const word_t *words_instead(const sprite_draw_t *s)
     bool swap = words_wanted(), clean = lettering();
     if ((!swap && !clean) || s->mirrored || s->upside_down) return NULL;
     uint32_t base = 0, at[MAX_PICS];
-    int n = bank(&base, at), pic = 0;
+    int n = game.combo_words ? bank(&base, at) : 0, pic = 0;
     while (pic < n && at[pic] != s->va - 0x88000000u) pic++;
-    if (pic == n) return NULL;
+    if (pic == n) return clean ? chrome_picture(s) : NULL;
     // whose combo it is: the display on that side of the screen
     int p = s->x < 160 * 4096 ? 0 : 1, hits = ram2[game.combo_display + 2u * p + 1], line = -1;
     // (past 12 hits with an Ultra, the voice says Ultra instead)
@@ -250,7 +293,7 @@ int words_art(uint64_t hash, uint8_t **rgba, uint16_t **ref, int *w, int *h)
         for (int k = 0; k < 3; k++) small[i * 4 + k] = (uint8_t)(c[k] << 3 | c[k] >> 2);
         small[i * 4 + 3] = 255;
     }
-    *rgba = chrome_lettering(small, wd->w, wd->h, game.combo_chrome);
+    *rgba = chrome_lettering(small, wd->w, wd->h, e->own ? NULL : game.combo_chrome);
     free(small);
     *ref = malloc(sizeof e->pal);
     if (!*rgba || !*ref) {

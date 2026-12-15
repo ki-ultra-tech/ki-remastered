@@ -1,4 +1,4 @@
-// Chrome lettering for the combo names in HD (chrome.h).
+// Chrome lettering in HD (chrome.h).
 //
 // The shapes of the picture's facets are made big with Hyllian's xBR level
 // 2 pixel-art scaler, ported from its GLSL shader (shaders/xbr/ has the
@@ -253,6 +253,45 @@ static void colour_at(const chrome_stop_t *st, float t, float *rgb)
     }
 }
 
+// A picture's own chrome colours: each band's mean colour at a few heights
+// down the faces (v 0 at their top, 1 at their bottom), so gold stays gold
+// and a horizon in it stays where it was. A band with no pixels of its own
+// takes the colours of the one under it (or over it).
+static void own_stops(const uint8_t *rgba, int w, int h, uint8_t *const *m, int pw, int top, int bot,
+                      chrome_stop_t st[CHROME_BANDS][CHROME_STOPS])
+{
+    double sum[CHROME_BANDS][CHROME_STOPS][4];
+    memset(sum, 0, sizeof sum);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            size_t i = (size_t)(y + 1) * pw + x + 1;
+            int b = CHROME_BANDS - 1;
+            while (b >= 0 && !m[b][i]) b--;
+            if (b < 0) continue;
+            const uint8_t *p = &rgba[((size_t)y * w + x) * 4];
+            float v = clampf(((float)y + 1.5f - top) / (float)(bot - top), 0, 1) * (CHROME_STOPS - 1);
+            for (int k = 0; k < CHROME_STOPS; k++) {
+                double wt = 1 - fabs(v - k);
+                if (wt <= 0) continue;
+                for (int c = 0; c < 3; c++) sum[b][k][c] += wt * p[c];
+                sum[b][k][3] += wt;
+            }
+        }
+    memset(st, 0, sizeof(chrome_stop_t) * CHROME_BANDS * CHROME_STOPS);
+    int have[CHROME_BANDS] = { 0 };
+    for (int b = 0; b < CHROME_BANDS; b++)
+        for (int k = 0; k < CHROME_STOPS; k++) {
+            if (sum[b][k][3] < 0.5) continue;
+            uint32_t rgb = 0;
+            for (int c = 0; c < 3; c++) rgb = rgb << 8 | (uint32_t)(sum[b][k][c] / sum[b][k][3] + 0.5);
+            st[b][have[b]++] = (chrome_stop_t){ (float)k / (CHROME_STOPS - 1), rgb ? rgb : 1 };  // 0 ends a list
+        }
+    for (int b = 1; b < CHROME_BANDS; b++)
+        if (!have[b] && have[b - 1]) { memcpy(st[b], st[b - 1], sizeof st[b]); have[b] = 1; }
+    for (int b = CHROME_BANDS - 2; b >= 0; b--)
+        if (!have[b] && have[b + 1]) { memcpy(st[b], st[b + 1], sizeof st[b]); have[b] = 1; }
+}
+
 uint8_t *chrome_lettering(const uint8_t *rgba, int w, int h, const chrome_stop_t stops[CHROME_BANDS][CHROME_STOPS])
 {
     // a pixel of room round it, for the scaler and the blur
@@ -272,16 +311,21 @@ uint8_t *chrome_lettering(const uint8_t *rgba, int w, int h, const chrome_stop_t
             for (int b = 1; b < CHROME_BANDS; b++) m[b][i] = p[3] && lum >= bands[b - 1];
         }
     for (int b = 1; b < CHROME_BANDS && ok; b++) tidy(m[b], m[b - 1], pw, ph);
-    for (int b = 0; b < CHROME_BANDS && ok; b++) {
-        ok = (a[b] = big(m[b], pw, ph)) != NULL;
-        for (size_t i = 0; ok && b && i < (size_t)W * H; i++) a[b][i] = fminf(a[b][i], a[b - 1][i]);
-    }
     // the letters' faces, top to bottom: the rows of the faces' band
     int top = ph, bot = 0;
     for (int y = 0; y < ph && ok; y++)
         for (int x = 0; x < pw; x++)
             if (m[2][y * pw + x]) { if (y < top) top = y; bot = y + 1; }
     if (bot <= top) { top = 0; bot = ph; }
+    chrome_stop_t own[CHROME_BANDS][CHROME_STOPS];
+    if (!stops && ok) {
+        own_stops(rgba, w, h, m, pw, top, bot, own);
+        stops = (const chrome_stop_t (*)[CHROME_STOPS])own;
+    }
+    for (int b = 0; b < CHROME_BANDS && ok; b++) {
+        ok = (a[b] = big(m[b], pw, ph)) != NULL;
+        for (size_t i = 0; ok && b && i < (size_t)W * H; i++) a[b][i] = fminf(a[b][i], a[b - 1][i]);
+    }
     ok = ok && (inside = distance(a[1], W, H)) && (edge = distance(a[0], W, H)) && (out = malloc((size_t)w * h * S * S * 4));
     // a small bevel round the light facets, lit from the top left
     const float rim = 3;

@@ -40,6 +40,8 @@ typedef struct {
 typedef struct { float at; uint32_t rgb; } chrome_stop_t;
 #define CHROME_BANDS 4
 #define CHROME_STOPS 6
+// A picture the game draws in chrome (profile chrome_sprites).
+typedef struct { uint64_t hash; bool own; } chrome_sprite_t;
 
 typedef struct {
     const char *label;          // as shown to the player, e.g. "1.5d"
@@ -124,6 +126,11 @@ typedef struct {
     const combo_letter_t *combo_letters;
     int combo_letters_n;
     chrome_stop_t combo_chrome[CHROME_BANDS][CHROME_STOPS];
+    // The game's other chrome pictures, by their hash (sprite_hash), drawn
+    // in HD the same way as the names: in chrome made from their pixels
+    // (own: in their own colours, else in combo_chrome's).
+    const chrome_sprite_t *chrome_sprites;
+    int chrome_sprites_n;
     // What a combo breaker earns (KI1: the spark on the life bar, KI2: the
     // super meter), same step as health: training mode keeps it at least at
     // power_full. power_name names the menu row.

@@ -95,7 +95,7 @@ name on screen (Super, Monster).
 
 With HD sprites on (`video.hd_sprites`), the name is drawn in HD in chrome
 made from its pixels, as every combo name is (see
-[HD art](hd-art.md#combo-names)); without them it is drawn at the game's
+[HD art](hd-art.md#combo-names-and-other-chrome)); without them it is drawn at the game's
 resolution. The flash and the shrinking at the end are the game's, over
 the new name.
 
