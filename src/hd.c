@@ -28,6 +28,7 @@ typedef struct {
     int rx, ry, rw, rh;             // the snapshot rectangle
     uint32_t under, after;          // where its pixels are in the pool; after: NONE until taken
     bool darkens;                   // a shadow: darkens what is under it
+    bool deep;                      // through a table, to as little as 1/8 (the bios' panel)
     bool text;                      // a letter (palette: hd_item_t's)
 } draw_t;
 
@@ -160,8 +161,10 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 // (the intros' clouds). The last is a picture added over them (the Rare
 // logo): px holds the framebuffer where it was added, after.
 // seq: the order they were drawn in; where a later one covers an earlier
-// one, the earlier one's px has the later one's pixels.
-typedef struct { bool has, add; uint64_t hash, seq; int x0, y0, w, rows; uint16_t px[320 * 240]; } still_t;
+// one, the earlier one's px has the later one's pixels. over: where the
+// game has drawn over it since (letters, a darkened box: the warning
+// screen), which doesn't make it gone.
+typedef struct { bool has, add; uint64_t hash, seq; int x0, y0, w, rows; uint16_t px[320 * 240]; uint8_t over[320 * 240]; } still_t;
 enum { STILLS = 4, ADDED = STILLS - 1 };
 static still_t stills[2][STILLS];
 static uint64_t still_seq;
@@ -190,14 +193,20 @@ static void put_still(list_t *l, const still_t *m)
         }
 }
 
-static bool still_there(const still_t *m, int b)
+// How many of a still's pixels buffer b shows, or has had drawn over them.
+static int still_shown(const still_t *m, int b)
 {
     const uint16_t *fb = buffer_pixels(b);
     int same = 0;
     for (int y = 0; y < m->rows; y++)
         for (int x = 0; x < m->w; x++)
-            same += fb[(m->y0 + y) * 320 + m->x0 + x] == m->px[y * m->w + x];
-    return same * 10 >= m->w * m->rows * 9;
+            same += m->over[y * m->w + x] || fb[(m->y0 + y) * 320 + m->x0 + x] == m->px[y * m->w + x];
+    return same;
+}
+
+static bool still_there(const still_t *m, int b)
+{
+    return still_shown(m, b) * 10 >= m->w * m->rows * 9;
 }
 
 /* A movie's frames follow each other the same way every time it plays, and
@@ -281,11 +290,28 @@ int hd_upcoming(uint64_t *hash, int *w, int *h, int max)
 }
 
 // The buffer's stills that it still shows, into a list, earliest first.
+// The other buffer's too, where this one shows them: a still screen is
+// drawn into one buffer and copied into the other by code that isn't
+// watched (the legal screens, and the last frame of the logo's movie over
+// the one before it, which is nearly the same).
 static void put_stills(list_t *l, int b)
 {
     still_t *st = stills[b];
     for (int i = 0; i < STILLS; i++)
         if (st[i].has) st[i].has = still_there(&st[i], b);
+    for (int i = 0; i < ADDED; i++) {
+        const still_t *o = &stills[!b][i];
+        if (!o->has || o->add || !still_there(o, b)) continue;
+        int own = -1;                               // its own in that place wins, unless it shows less
+        for (int k = 0; k < ADDED; k++)
+            if (st[k].has && st[k].x0 == o->x0 && st[k].y0 == o->y0 && st[k].w == o->w && st[k].rows == o->rows) own = k;
+        if (own >= 0) {
+            if (st[own].hash != o->hash && still_shown(o, b) > still_shown(&st[own], b)) st[own] = *o;
+            continue;
+        }
+        for (int k = 0; k < ADDED; k++)
+            if (!st[k].has) { st[k] = *o; break; }
+    }
     for (uint64_t last = 0;;) {
         still_t *m = NULL;
         for (int i = 0; i < STILLS; i++)
@@ -296,21 +322,36 @@ static void put_stills(list_t *l, int b)
     }
 }
 
-// A new still covers the others' pixels where they overlap; one it covers
-// whole is gone.
-static void cover_stills(int b, const still_t *by)
+// What a list drew over its buffer's stills.
+static void drawn_over(const list_t *l, int b)
+{
+    for (int i = 0; i < STILLS; i++) {
+        still_t *m = &stills[b][i];
+        if (!m->has || m->add) continue;
+        for (int k = 0; k < l->n; k++) {
+            const draw_t *d = &l->d[k];
+            int x0 = clampi(d->rx - m->x0, 0, m->w), x1 = clampi(d->rx + d->rw - m->x0, 0, m->w);
+            int y0 = clampi(d->ry - m->y0, 0, m->rows), y1 = clampi(d->ry + d->rh - m->y0, 0, m->rows);
+            for (int y = y0; y < y1; y++) memset(&m->over[y * m->w + x0], 1, (size_t)(x1 > x0 ? x1 - x0 : 0));
+        }
+    }
+}
+
+// A new still (px, w x rows at x0, y0) covers the others' pixels where they
+// overlap; one it covers whole is gone, unless it's added over them.
+static void cover_stills(int b, const still_t *by, int x0, int y0, int w, int rows, const uint16_t *px, bool add)
 {
     for (int i = 0; i < STILLS; i++) {
         still_t *m = &stills[b][i];
         if (!m->has || m == by) continue;
-        if (!by->add && by->x0 <= m->x0 && by->y0 <= m->y0 && by->x0 + by->w >= m->x0 + m->w && by->y0 + by->rows >= m->y0 + m->rows) {
+        if (!add && x0 <= m->x0 && y0 <= m->y0 && x0 + w >= m->x0 + m->w && y0 + rows >= m->y0 + m->rows) {
             m->has = false;
             continue;
         }
-        for (int y = 0; y < by->rows; y++)
-            for (int x = 0; x < by->w; x++) {
-                int mx = by->x0 + x - m->x0, my = by->y0 + y - m->y0;
-                if (mx >= 0 && my >= 0 && mx < m->w && my < m->rows) m->px[my * m->w + mx] = by->px[y * by->w + x];
+        for (int y = 0; y < rows; y++)
+            for (int x = 0; x < w; x++) {
+                int mx = x0 + x - m->x0, my = y0 + y - m->y0;
+                if (mx >= 0 && my >= 0 && mx < m->w && my < m->rows) m->px[my * m->w + mx] = px[y * w + x];
             }
     }
 }
@@ -452,7 +493,7 @@ static void on_darken(int buffer, int x0, int y0, int x1, int y1)
     if (l->n == MAX_DRAWS || l->full) { l->full = true; return; }
     draw_t *d = &l->d[l->n];
     memset(d, 0, sizeof *d);
-    d->darkens = true;
+    d->darkens = d->deep = true;
     d->rx = x0; d->ry = y0; d->rw = x1 - x0; d->rh = y1 - y0;
     uint32_t sz = (uint32_t)(d->rw * d->rh);
     if (l->used + sz > POOL) { l->full = true; return; }
@@ -518,19 +559,25 @@ static void want_art(const bg_picture_t *pic)
 static void on_bgframe(const bgframe_draw_t *s)
 {
     for (int k = 0; k < s->npics; k++) want_art(&s->pic[k]);
+    // a still's pixels are in what it was drawn over before the check for
+    // which stills are still there (the bios' box, drawn before anything
+    // else that's watched)
+    if (s->still && !s->add)
+        cover_stills(s->buffer, NULL, s->x0, s->y0, s->pic[0].width, s->pic[0].rows, s->pic[0].pixels, false);
     list_t *l = begin(s->buffer);
     if (s->add) {                       // over what is there: the movie's frame has it now
         const bg_picture_t *pic = &s->pic[0];
         still_t *a = &stills[s->buffer][ADDED];
         a->has = a->add = true; a->hash = pic->hash; a->w = pic->width; a->rows = pic->rows;
         a->x0 = s->x0; a->y0 = s->y0; a->seq = ++still_seq;
+        memset(a->over, 0, sizeof a->over);
         for (int y = 0; y < a->rows; y++)
             for (int x = 0; x < a->w; x++) {
                 int p = (a->y0 + y) * 320 + a->x0 + x;
                 a->px[y * a->w + x] = s->pixels[p];
                 if (l->bd_layer[p]) l->bd[p] = s->pixels[p];
             }
-        cover_stills(s->buffer, a);
+        cover_stills(s->buffer, a, a->x0, a->y0, a->w, a->rows, a->px, true);
         put_still(l, a);
         return;
     }
@@ -550,7 +597,8 @@ static void on_bgframe(const bgframe_draw_t *s)
         m->has = true; m->add = false; m->hash = pic->hash; m->w = pic->width; m->rows = pic->rows;
         m->x0 = s->x0; m->y0 = s->y0; m->seq = ++still_seq;
         memcpy(m->px, pic->pixels, (size_t)pic->width * pic->rows * 2);
-        cover_stills(s->buffer, m);
+        memset(m->over, 0, sizeof m->over);
+        cover_stills(s->buffer, m, m->x0, m->y0, m->w, m->rows, m->px, false);
         put_still(l, m);
         return;
     }
@@ -657,6 +705,97 @@ static void on_floor_piece(const floor_draw_t *s)
         }
 }
 
+/* Sprites and letters drawn once stay in the framebuffer (the warning
+   screen's box and text), and the game may copy them into the other
+   buffer: they're kept here, and go into the shown list, first, wherever
+   its buffer still shows them and nothing in the list was drawn there
+   since. px: under and after each, as the list has them, then what its
+   buffer had there once the frame was drawn (the next letter's shadow may
+   be over it). */
+#define KEPT 512
+#define KEPT_PX (1u << 21)                  // their pixels, at most
+typedef struct { bool has; draw_t d; uint16_t *px; uint32_t cap; } kept_t;
+static kept_t *kept;
+static uint32_t kept_px;
+
+// A list's draws, as it's shown: kept, in place of any in the same place.
+static void keep_draws(const list_t *l, int b)
+{
+    const uint16_t *fb = buffer_pixels(b);
+    for (int i = 0; i < l->n; i++) {
+        const draw_t *d = &l->d[i];
+        if (d->darkens || d->after == NONE || d->rw <= 0 || d->rh <= 0) continue;
+        kept_t *k = NULL, *free_one = NULL;
+        for (int j = 0; j < KEPT && !k; j++) {
+            const draw_t *o = &kept[j].d;
+            if (!kept[j].has) { if (!free_one || (!free_one->cap && kept[j].cap)) free_one = &kept[j]; }
+            else if (o->rx == d->rx && o->ry == d->ry && o->rw == d->rw && o->rh == d->rh) k = &kept[j];
+        }
+        if (!k && !(k = free_one)) return;
+        uint32_t sz = (uint32_t)(d->rw * d->rh);
+        if (k->cap < 3 * sz) {
+            if (kept_px - k->cap + 3 * sz > KEPT_PX) { k->has = false; continue; }
+            uint16_t *px = realloc(k->px, (size_t)sz * 6);
+            if (!px) { k->has = false; continue; }
+            kept_px += 3 * sz - k->cap;
+            k->px = px; k->cap = 3 * sz;
+        }
+        k->has = true;
+        k->d = *d;
+        memcpy(k->px, &l->pool[d->under], (size_t)sz * 2);
+        memcpy(k->px + sz, &l->pool[d->after], (size_t)sz * 2);
+        for (int y = 0; y < d->rh; y++)
+            memcpy(k->px + 2 * sz + (uint32_t)(y * d->rw), &fb[(d->ry + y) * 320 + d->rx], (size_t)d->rw * 2);
+    }
+}
+
+static bool kept_there(const kept_t *k, int b)
+{
+    const uint16_t *fb = buffer_pixels(b), *a = k->px + 2 * k->d.rw * k->d.rh;
+    for (int y = 0; y < k->d.rh; y++)
+        if (memcmp(&fb[(k->d.ry + y) * 320 + k->d.rx], &a[y * k->d.rw], (size_t)k->d.rw * 2)) return false;
+    return true;
+}
+
+// The kept draws buffer b shows, into the shown list before its own;
+// those in neither buffer are gone.
+static void put_kept(int b)
+{
+    static int16_t add[KEPT];
+    int m = 0;
+    uint32_t used = shown.used;
+    for (int j = 0; j < KEPT; j++) {
+        kept_t *k = &kept[j];
+        if (!k->has) continue;
+        if (!kept_there(k, b)) {
+            k->has = kept_there(k, !b);
+            continue;
+        }
+        bool newer = false;
+        for (int i = 0; i < shown.n && !newer; i++) {
+            const draw_t *d = &shown.d[i];
+            newer = d->rx < k->d.rx + k->d.rw && k->d.rx < d->rx + d->rw && d->ry < k->d.ry + k->d.rh && k->d.ry < d->ry + d->rh;
+        }
+        uint32_t sz = (uint32_t)(k->d.rw * k->d.rh);
+        if (newer || shown.n + m == MAX_DRAWS || used + 2 * sz > POOL) continue;
+        add[m++] = (int16_t)j;
+        used += 2 * sz;
+    }
+    if (!m) return;
+    memmove(&shown.d[m], shown.d, sizeof shown.d[0] * (size_t)shown.n);
+    for (int i = 0; i < m; i++) {
+        const kept_t *k = &kept[add[i]];
+        uint32_t sz = (uint32_t)(k->d.rw * k->d.rh);
+        draw_t *d = &shown.d[i];
+        *d = k->d;
+        d->under = shown.used;
+        d->after = shown.used + sz;
+        memcpy(&shown.pool[shown.used], k->px, (size_t)sz * 4);
+        shown.used += 2 * sz;
+    }
+    shown.n += m;
+}
+
 void hd_vblank(int b)
 {
     if (!on) return;
@@ -664,13 +803,16 @@ void hd_vblank(int b)
     if (l->presented) {                             // nothing new drawn into it
         if (shown_buffer != b) {                    // and it isn't what was shown: unknown,
             shown.n = shown.nb = 0;                 // but for a movie's frame still there
+            shown.used = 0;
             memset(shown.bd_layer, 0, 320 * 240);
             put_stills(&shown, b);
+            put_kept(b);
             shown_buffer = b;
         }
         return;
     }
     take_after(l, b);
+    drawn_over(l, b);
     shown.n = l->full ? 0 : l->n;
     memcpy(shown.d, l->d, sizeof l->d[0] * (size_t)shown.n);
     memcpy(shown.pool, l->pool, (size_t)l->used * 2);
@@ -684,6 +826,10 @@ void hd_vblank(int b)
         if (l->b[i].kind != HD_PICTURE) memcpy(shown.rows[i], l->rows[i], sizeof l->rows[0]);
     for (int i = 0; i < l->nb; i++)
         if (l->b[i].kind == HD_SHADE) memcpy(shown.ramp[i], l->ramp[i], sizeof l->ramp[0]);
+    if (!l->full) {
+        keep_draws(l, b);
+        put_kept(b);
+    }
     shown_buffer = b;
     l->presented = true;
 }
@@ -707,6 +853,7 @@ bool hd_init(const char *pack_dir)
     }
     chain_load();
     indices = calloc(INDEX_SLOTS, sizeof *indices);
+    kept = calloc(KEPT, sizeof *kept);
     on = sprites_watch(on_draw);
     if (on) backdrops_watch(on_backdrop);
     if (on) bgframes_watch(on_bgframe);
@@ -729,25 +876,26 @@ static uint32_t xrgb(uint16_t p)
 
 /* How much a shadow darkened pixel u to a: 1 - a / u, if it is that for
    each colour (the blitter halves them, and blends the edges of its runs
-   1/4, 1/2 or 3/4 of the way to that); else 0. */
-static int darkening(uint16_t u, uint16_t a)
+   1/4, 1/2 or 3/4 of the way to that; the bios' panel is darker) and a / u
+   is at least least; else 0. */
+static int darkening(uint16_t u, uint16_t a, double least)
 {
     int su = 0, sa = 0;
     for (int ch = 0; ch < 3; ch++) { su += u >> 5 * ch & 31; sa += a >> 5 * ch & 31; }
     if (su < 6 || sa >= su) return 0;
     double f = (double)sa / su;
-    if (f < 0.4) return 0;
+    if (f < least) return 0;
     for (int ch = 0; ch < 3; ch++)
         if (fabs((a >> 5 * ch & 31) - f * (u >> 5 * ch & 31)) > 1.5) return 0;
     return (int)((1 - f) * 255 + 0.5);
 }
 
-// Each colour at most a step apart.
-static bool near555(uint16_t a, uint16_t b)
+// Each colour at most by steps apart.
+static bool near555(uint16_t a, uint16_t b, int by)
 {
     for (int c = 0; c < 15; c += 5) {
         int d = (a >> c & 31) - (b >> c & 31);
-        if (d < -1 || d > 1) return false;
+        if (d < -by || d > by) return false;
     }
     return true;
 }
@@ -801,7 +949,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
             for (int x = 0; x < d->rw; x++) {
                 int j = y * d->rw + x, p = (d->ry + y) * 320 + d->rx + x, dk;
                 if (u[j] == a[j] || last[p] != i + 1 || k[p] != a[j] || !shown.bd_layer[p] || u[j] != shown.bd[p]) continue;
-                if (!(dk = darkening(u[j] & 0x7fff, a[j] & 0x7fff))) continue;
+                if (!(dk = darkening(u[j] & 0x7fff, a[j] & 0x7fff, d->deep ? 0.1 : 0.4))) continue;
                 k[p] = u[j];
                 bd_dark[p] = (uint8_t)dk;
                 cover[p] = 0;
@@ -828,11 +976,30 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
     }
     // (a picture's pixels may come out a step brighter or darker: the
     // desert's sky shimmers)
+    static uint8_t gone[320 * 240];
     for (int p = 0; p < 320 * 240; p++) {
         int L = shown.bd_layer[p];
-        bool same = k[p] == shown.bd[p] || (L && bds[L - 1].kind == HD_PICTURE && near555(k[p], shown.bd[p]));
+        bool same = k[p] == shown.bd[p] || (L && bds[L - 1].kind == HD_PICTURE && near555(k[p], shown.bd[p], 1));
         bd_mask[p] = *nbd && same ? (uint8_t)L : 0;
+        gone[p] = L && !same;
     }
+    // where something unwatched has drawn over a picture, its art round
+    // there still has the picture's edges (the warning screen's letters
+    // that aren't there any more): the picture's pixels next to one that
+    // was far from them go too
+    for (int y = 0; y < 240; y++)
+        for (int x = 0; x < 320; x++) {
+            int p = y * 320 + x, L = bd_mask[p];
+            if (!L || bds[L - 1].kind != HD_PICTURE) continue;
+            for (int dy = -1; dy <= 1 && bd_mask[p]; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int q = p + dy * 320 + dx;
+                    if (y + dy < 0 || y + dy >= 240 || x + dx < 0 || x + dx >= 320 || !gone[q] || shown.bd_layer[q] != L ||
+                        near555(shown.bd[q], shown.bd[p], 4)) continue;
+                    bd_mask[p] = 0;
+                    break;
+                }
+        }
     memcpy(bd_src, shown.bd_src, 320 * 240 * 4);
     int m = 0;
     for (int i = 0; i < n && m < max; i++) {
@@ -870,4 +1037,4 @@ int hd_draws(hd_draw_t *out, int max)
     return n;
 }
 
-int hd_darkening(uint16_t under, uint16_t after) { return darkening(under & 0x7fff, after & 0x7fff); }
+int hd_darkening(uint16_t under, uint16_t after) { return darkening(under & 0x7fff, after & 0x7fff, 0.4); }

@@ -45,6 +45,13 @@ const game_t game_ki2 = {
     .bgvideo_vars = { 0x88618000, 0x887ff5c0, 0x8803d170 }, .bgvideo_format = BGVIDEO_RUNS,
     .floor = 0x8801dda4, .floor_op = 0x24845000, .floor_flat = 0x8801dfc4, .floor_ret = 0x8801cfb4,
     .floor_vars = { 0x887d5000, 0x887feb38, 121 },
+    .movie = { 0x8802dff0, 0x8802e19c }, .movie_op = { 0x1840002a, 0x1840002c },
+    .movie_done = 0x8802ef44, .movie_back = { 0x8802e0a4, 0x8802e258 },
+    .rlepic = 0x8801501c, .rlepic_op = 0x00000000,
+    .screencopy = 0x8802bdfc, .screencopy_op = 0x24420020,
+    .framepic = 0x88027678, .framepic_op = 0x8c427d18, .framepic_back = 0x88027440,
+    .framepic_rect = { 23, 28, 160, 120 },
+    .halfpic = 0x8802c5f8, .halfpic_op = 0x00043080, .halfpic_pal = 0x88090000,
     .hud_rows = 32,                     // the clock glows: rows 0-31
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;
