@@ -682,7 +682,7 @@ static void on_floor_piece(const floor_draw_t *s)
         b->colour = s->colour;
     }
     // its edges, a little outside, so pieces side by side leave no gaps
-    float xl[240], xr[240], fl[240] = { 0 }, fr[240] = { 0 };
+    float xl[240] = { 0 }, xr[240] = { 0 }, fl[240] = { 0 }, fr[240] = { 0 };
     bool has[240] = { false };
     for (int y = s->y0; y < s->y1; y++) {
         has[y] = s->left[y] <= s->right[y];
