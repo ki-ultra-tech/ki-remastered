@@ -33,6 +33,26 @@ before. Movies load their next frames ahead; the order of frames is learnt
 as they play and kept in the pack (`movies.txt`), so they are sharper from
 the second time on.
 
+### Your own art for a backdrop
+
+A stage's backdrop can be replaced with art of your own: write it over its
+`bg_<hash>.png` in the pack (`KI2_SPRITES=DIR` lists the hashes drawn,
+`--extract-sprites` writes the originals). The art must have exactly the
+original's shape (a 960x320 backdrop: exactly 3:1) and be at least as big,
+or it isn't used. Keep in mind how the game shows it:
+
+- A backdrop wraps round sideways: its right edge is drawn next to its
+  left edge, and on some stages that join is on screen in a fight. The two
+  edges must continue each other.
+- A stage may draw a backdrop in bands that scroll at different speeds
+  (Killer Instinct's night rooftop: rows 0 to 73 of 320, the sky and the
+  moon, move at two thirds of the speed of the skyline below). The rows
+  either side of a band's edge are shown next to each other at different
+  places across, so the sky there should be the same colour all along.
+- Things the game draws into the picture or over it stay where the game
+  puts them: the night rooftop's two billboards (at 195,105, 50x34, and
+  583,90, 58x39, in 960x320 pixels) and the clouds drifting over it.
+
 ## How it works
 
 The emulation is untouched. Read-only hooks (`hooks.h`) on the games'
@@ -49,7 +69,17 @@ drawing routines record what each frame draws into its framebuffer:
   (Killer Instinct): each a small picture in its own colours, its frame
   included, put whole where the cursor is and half over the background
   elsewhere. Their art is made like a backdrop's, and drawn half see-through
-  where the game blends them.
+  where the game blends them;
+- on Killer Instinct's night rooftop, the routine that redraws the two
+  billboards inside the sky's backdrop every frame (profile `insets`): an
+  advert of 18 pictures, and the fight itself made small. The backdrop
+  keeps its art, and the billboards are drawn as layers of their own: the
+  advert from its pictures' art, the small fight from the HD picture of
+  the frame before (`HD_SCREEN`);
+- the routine that adds the clouds drifting over the night rooftop to the
+  picture, colour by colour (profile `clouds`): drawn added over the HD
+  sky from the cloud picture's art. Until that art is in the pack, the
+  pixels a cloud changed are drawn as before.
 
 When the picture is taken at vblank, the list for the buffer shown goes
 with it. At presentation, each item that has art is taken out of the
@@ -124,5 +154,12 @@ game's palette like the pack's, so a fade still shows.
   `KI2_HD_STATS=1` prints how much was drawn in HD.
 - `KI2_HD_NATIVE=F1,F2,...` shows what still isn't drawn in HD on those
   frames, and why ([hd-coverage.md](hd-coverage.md)).
+- The night rooftop (Killer Instinct): `tools/regress-ki1.txt` with the
+  second player's start moved from frame 2060 to 2089 picked it in
+  testing. Which stage comes up depends on the settings file (its
+  audits), so copy the same one before each run. The billboards are on
+  screen during the fly-in before the round (from about frame 2576 to
+  2660); clouds cross the sky in the fight. With their art in the pack,
+  `KI2_HD_NATIVE` shows none of the sky at the game's resolution.
 - Packs, extracted sprites and HD screenshots are the games' art: never
   commit them.

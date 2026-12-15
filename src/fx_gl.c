@@ -314,16 +314,22 @@ bool fx_gl_shot(const char *path, int w, int h)
         p_glViewport((w - vw) / 2, (h - vh) / 2, vw, vh);
         p_glActiveTexture(GL_TEXTURE0);
         upload(tex_pic, GL_BGRA, pic);
-        p_glUseProgram(prog_copy);
-        p_glDisable(GL_BLEND);
-        draw_quad();
-        bool life = fx && life_gl_prepare();
-        if (hd) hd_gl_draw_layers();
-        if (fx) fx_gl_ground();
-        if (life) life_gl_back();
-        if (hd) hd_gl_draw_sprites();
-        if (fx) fx_gl_over();
-        if (life) life_gl_front();
+        bool life = false;
+        for (int pass = 0; pass < 2; pass++) {      // again if billboards that show the fight need this frame
+            p_glActiveTexture(GL_TEXTURE0);
+            p_glBindTexture(GL_TEXTURE_2D, tex_pic);
+            p_glUseProgram(prog_copy);
+            p_glDisable(GL_BLEND);
+            draw_quad();
+            if (!pass) life = fx && life_gl_prepare();
+            if (hd) hd_gl_draw_layers();
+            if (fx) fx_gl_ground();
+            if (life) life_gl_back();
+            if (hd) hd_gl_draw_sprites();
+            if (fx) fx_gl_over();
+            if (life) life_gl_front();
+            if (!hd || !hd_gl_capture()) break;
+        }
         uint32_t *px = malloc((size_t)w * h * 4), *flip = malloc((size_t)w * h * 4);
         p_glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
         for (int y = 0; y < h; y++) memcpy(&flip[(size_t)y * w], &px[(size_t)(h - 1 - y) * w], (size_t)w * 4);

@@ -293,6 +293,7 @@ static void gl_present(const uint32_t *game, const uint32_t *overlay, int filter
     if (hd) hd_gl_draw_sprites();
     if (fx) fx_gl_over();           // the glow
     if (life) life_gl_front();      // and in front of them
+    if (hd) hd_gl_capture();        // for billboards that show the fight
     if (hd || fx) {
         p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
         p_glEnableVertexAttribArray(0);

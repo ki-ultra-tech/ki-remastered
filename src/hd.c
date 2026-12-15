@@ -52,6 +52,7 @@ typedef struct {
     uint16_t *bd;                   // 320x240
     uint8_t *bd_layer;              // 1 + the backdrop that drew each pixel, 0 none
     int16_t *bd_src;                // and where in its picture: x in half pixels, y
+    uint8_t *added;                 // 1 + the cloud added last to a backdrop's pixel, 0 none
     int32_t (*rows)[240][6];        // a floor piece's: where each row is in its texture, its edges
     uint16_t (*ramp)[256];          // a shaded one's colours
 } list_t;
@@ -393,6 +394,7 @@ static list_t *begin(int b)
         l->n = 0; l->used = 0; l->nb = 0;
         l->presented = l->full = false;
         memset(l->bd_layer, 0, 320 * 240);
+        memset(l->added, 0, 320 * 240);
         put_stills(l, b);
     }
     return l;
@@ -580,6 +582,27 @@ static void on_darken(int buffer, int x0, int y0, int x1, int y1)
     l->n++;
 }
 
+// A layer of its own for an inset of a backdrop (its billboards, sprites.h):
+// its picture, or (live) the HD picture made smaller. 0: no room.
+static int inset_layer(list_t *l, const backdrop_inset_t *in)
+{
+    if (l->nb == MAX_BACKDROPS) return 0;
+    hd_backdrop_t *b = &l->b[l->nb];
+    memset(b, 0, sizeof *b);
+    b->layer = ++l->nb;
+    b->width = in->w; b->rows = in->h;
+    b->x0 = 320; b->y0 = 240;
+    if (in->live) {
+        b->kind = HD_SCREEN;
+        b->screen[0] = in->from_x; b->screen[1] = in->from_y; b->screen[2] = in->step_x; b->screen[3] = in->step_y;
+    } else {
+        b->hash = in->hash;
+        bg_picture_t pic = { in->hash, in->pixels, in->w, in->h, false };
+        want_art(&pic);
+    }
+    return b->layer;
+}
+
 static void on_backdrop(const backdrop_draw_t *s)
 {
     list_t *l = begin(s->buffer);
@@ -588,19 +611,73 @@ static void on_backdrop(const backdrop_draw_t *s)
     memset(b, 0, sizeof *b);
     b->hash = s->hash; b->width = s->width; b->rows = s->rows; b->layer = l->nb;
     b->x0 = 0; b->x1 = 320; b->y0 = clampi(s->row, 0, 240); b->y1 = clampi(s->row + s->draw_rows, 0, 240);
+    int layer = l->nb, in_layer[MAX_INSETS] = { 0 };    // an inset's: -1 no room
     // what it puts on the screen: column x shows picture column scroll + x,
-    // wrapping round
+    // wrapping round; an inset's pixels are in their own layer
     for (int y = s->row < 0 ? 0 : s->row; y < 240 && y < s->row + s->draw_rows; y++) {
         int sy = y - s->row + s->src_row;
         const uint16_t *src = s->pixels + sy * s->width;
         for (int x = 0, c = s->scroll; x < 320; x++, c = c + 1 == s->width ? 0 : c + 1) {
-            int p = y * 320 + x;
-            l->bd[p] = src[c];
-            l->bd_layer[p] = (uint8_t)l->nb;
-            l->bd_src[2 * p] = (int16_t)(2 * c);
-            l->bd_src[2 * p + 1] = (int16_t)sy;
+            int p = y * 320 + x, k = 0;
+            const backdrop_inset_t *in = s->inset;
+            for (; k < s->ninsets; k++, in++)
+                if (c >= in->x && c < in->x + in->w && sy >= in->y && sy < in->y + in->h) break;
+            if (k == s->ninsets) {
+                l->bd[p] = src[c];
+                l->bd_layer[p] = (uint8_t)layer;
+                l->bd_src[2 * p] = (int16_t)(2 * c);
+                l->bd_src[2 * p + 1] = (int16_t)sy;
+                continue;
+            }
+            if (!in_layer[k]) in_layer[k] = inset_layer(l, in);
+            if (in_layer[k] <= 0) { in_layer[k] = -1; l->bd_layer[p] = 0; continue; }
+            hd_backdrop_t *ib = &l->b[in_layer[k] - 1];
+            if (x < ib->x0) ib->x0 = x;
+            if (x >= ib->x1) ib->x1 = x + 1;
+            if (y < ib->y0) ib->y0 = y;
+            if (y >= ib->y1) ib->y1 = y + 1;
+            l->bd[p] = in->pixels[(sy - in->y) * in->w + c - in->x];
+            l->bd_layer[p] = (uint8_t)in_layer[k];
+            l->bd_src[2 * p] = (int16_t)(2 * (c - in->x));
+            l->bd_src[2 * p + 1] = (int16_t)(sy - in->y);
         }
     }
+}
+
+// What the game does to a pixel when it adds a cloud: each colour added,
+// as far as 31 (the carries into each colour's top bit taken back and made
+// a full colour, as it does for 4 pixels at a time).
+static uint16_t add555(uint16_t a, uint16_t b)
+{
+    uint32_t s = (uint32_t)a + b, c = (a ^ b ^ s) & 0x8420;
+    return (uint16_t)((s - c) | (c - (c >> 5)));
+}
+
+/* A cloud added over the backdrops (sprites.h): the backdrops' pixels it
+   changes are what the picture has now, and it is drawn added over the HD
+   layers (hd_prepare: where its art isn't there yet, they show as the game
+   drew them). */
+static void on_cloud(const cloud_draw_t *s)
+{
+    list_t *l = begin(s->buffer);
+    if (l->nb == MAX_BACKDROPS) return;
+    int w = s->pic.width, h = s->pic.rows, ax = s->x & ~3, x0 = ax < 0 ? 0 : ax;
+    int n = ((ax + w < 320 ? ax + w : 320) - x0) & ~3, layer = l->nb + 1, changed = 0;
+    for (int r = s->y < 0 ? -s->y : 0; r < h && s->y + r < 240; r++)
+        for (int x = x0; x < x0 + n; x++) {
+            int p = (s->y + r) * 320 + x;
+            uint16_t v = s->shifted[r * w + x - ax];
+            if (!v || !l->bd_layer[p]) continue;
+            l->bd[p] = add555(l->bd[p], v);
+            l->added[p] = (uint8_t)layer;
+            changed++;
+        }
+    if (!changed) return;
+    hd_backdrop_t *b = &l->b[l->nb++];
+    memset(b, 0, sizeof *b);
+    b->hash = s->pic.hash; b->width = w; b->rows = h; b->layer = layer; b->kind = HD_ADD; b->before = true;
+    b->x0 = s->x; b->y0 = s->y; b->x1 = s->x + w; b->y1 = s->y + h;
+    want_art(&s->pic);
 }
 
 /* Frames of the stages' background videos: drawn from the pictures they are
@@ -881,6 +958,7 @@ void hd_vblank(int b)
             shown.n = shown.nb = 0;                 // but for a movie's frame still there
             shown.used = 0;
             memset(shown.bd_layer, 0, 320 * 240);
+            memset(shown.added, 0, 320 * 240);
             put_stills(&shown, b);
             put_kept(b);
             shown_buffer = b;
@@ -898,6 +976,7 @@ void hd_vblank(int b)
     memcpy(shown.bd, l->bd, 320 * 240 * 2);
     memcpy(shown.bd_layer, l->bd_layer, 320 * 240);
     memcpy(shown.bd_src, l->bd_src, 320 * 240 * 4);
+    memcpy(shown.added, l->added, 320 * 240);
     for (int i = 0; i < l->nb; i++)
         if (l->b[i].kind != HD_PICTURE) memcpy(shown.rows[i], l->rows[i], sizeof l->rows[0]);
     for (int i = 0; i < l->nb; i++)
@@ -924,6 +1003,7 @@ bool hd_init(const char *pack_dir)
         all[i]->bd = calloc(320 * 240, 2);
         all[i]->bd_layer = calloc(320 * 240, 1);
         all[i]->bd_src = calloc(320 * 240, 4);
+        all[i]->added = calloc(320 * 240, 1);
         all[i]->rows = calloc(MAX_BACKDROPS, sizeof *all[i]->rows);
         all[i]->ramp = calloc(MAX_BACKDROPS, sizeof *all[i]->ramp);
     }
@@ -937,6 +1017,7 @@ bool hd_init(const char *pack_dir)
     if (on) glyphs_watch(on_glyph);
     if (on) darkens_watch(on_darken);
     if (on) portraits_watch(on_portrait);
+    if (on) clouds_watch(on_cloud);
     if (on && *pack) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }
@@ -1218,6 +1299,17 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
         bd_mask[p] = *nbd && same ? (uint8_t)L : 0;
         gone[p] = L && !same;
         if (why && gone[p] && !last[p]) why[p] = HD_WHY_LAYER_CHANGED;
+    }
+    // a cloud whose art isn't there yet: the pixels it changed show as the
+    // game drew them
+    static bool add_ok[MAX_BACKDROPS];
+    for (int i = 0; i < *nbd; i++)
+        add_ok[i] = bds[i].kind != HD_ADD || ready(bds[i].hash, NULL, bds[i].width, bds[i].rows);
+    for (int p = 0; p < 320 * 240 && *nbd; p++) {
+        int A = shown.added[p];
+        if (!A || !bd_mask[p] || add_ok[A - 1]) continue;
+        bd_mask[p] = 0;
+        if (why) why[p] = HD_WHY_LAYER_NO_ART;
     }
     // where something unwatched has drawn over a picture, its art round
     // there still has the picture's edges (the warning screen's letters
