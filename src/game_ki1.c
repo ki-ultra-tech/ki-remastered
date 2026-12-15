@@ -39,7 +39,7 @@ const game_t game_ki1 = {
     .timer_tick = 0x884f8, .timer_ones = 0x884f9, .timer_tens = 0x884fa,
     // the combo announcer (v1.5d): Triple to Killer, Ultra, combo breaker
     .combo_display = 0x87b60, .combo_hits = 0x87b39, .combo_quiet = 0x88524, .combo_ultra = 0x89f12,
-    .sound_mute = { 0x8f5e2, 0x86244 }, .combo_call_at = 136,
+    .sound_mute = { 0x8f5e2, 0x86244 }, .combo_call_at = 136, .announcer_level = 1050,
     .combo_sounds = { 0x14d6, 0x14d9, 0x14da, 0x14e0, 0x14dc, 0x14e6, 0x14e4, 0x14dd, 0x14e2, 0x14e8, 0x14ea, 0x14ee },
     .vars = 0x880000, .vars_len = 0x10000,
 

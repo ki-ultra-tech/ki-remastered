@@ -943,7 +943,8 @@ static void draw_menu(uint32_t *out)
         snprintf(b[S_FINISH], 72, "Finishing moves\t%s", onoff[cfg.finishing_moves]);
         snprintf(b[S_DEMO], 72, "Attract-mode sound\t%s", onoff[cfg.demo_sounds]);
         snprintf(b[S_ANNOUNCER], 72, "Combo announcer\t< %s >", !cfg.announcer_pack ? "Original" :
-                 !announcer_on() ? "Voice pack: none found" : cfg.announcer_names ? "Voice pack, 2013 names" : "Voice pack, arcade names");
+                 !announcer_on() ? "Voice pack: none found" : cfg.announcer_names == 2 ? "2013 names, all from pack" :
+                 cfg.announcer_names == 0 ? "Arcade names, all from pack" : "Original + 2013 names past 15 hits");
         snprintf(b[S_DISK], 72, "Disk loading\t< %s >", cfg.disk_speed ? "Instant" : "Original drive");
         snprintf(b[S_AUTOCOIN], 72, "Auto-coin\t%s", cfg.free_play ? "(free play)" : onoff[cfg.auto_coin]);
         int ra = cfg.run_ahead < 0 ? 0 : cfg.run_ahead > 2 ? 2 : cfg.run_ahead;
@@ -1208,11 +1209,13 @@ static void menu_change(int dir)
         case S_BLOODCOL: cfg.blood_colour = !cfg.blood_colour; break;
         case S_FINISH: cfg.finishing_moves = !cfg.finishing_moves; break;
         case S_DEMO: cfg.demo_sounds = !cfg.demo_sounds; break;
-        case S_ANNOUNCER: {     // original, the pack with 2013 names, with the arcade's
-            int c = !cfg.announcer_pack ? 0 : cfg.announcer_names ? 1 : 2;
-            cycle(&c, 3, d);
+        case S_ANNOUNCER: {     // original; its lines + the 2013 names past 15 hits; 2013 names; arcade names from the pack
+            static const int names[4] = { 1, 1, 2, 0 };
+            int c = !cfg.announcer_pack ? 0 : cfg.announcer_names == 2 ? 2 : cfg.announcer_names == 0 ? 3 : 1;
+            cycle(&c, 4, d);
             cfg.announcer_pack = c > 0;
-            cfg.announcer_names = c == 1;
+            cfg.announcer_names = names[c];
+            cfg.announcer_lines = c >= 2;
             if (!announcer_load() && cfg.announcer_pack) osd_message("No announcer lines found: see docs/announcer-voice-pack.md");
             break;
         }

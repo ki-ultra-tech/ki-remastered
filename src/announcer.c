@@ -5,6 +5,7 @@
 #include "machine.h"
 #include "mem.h"
 #include "sound.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,12 +21,20 @@ static const char *const line_names[NLINES] = {
     "ultra", "combo-breaker",
 };
 
-// The 2013 game's names by hit count: each from `hits` up to the next. Its
-// "Basic" (2 hits) is left out: the arcade games call nothing under 3.
-static const struct { int hits, line; } tiers_2013[] = {
+// Names by hit count, each from `hits` up to the next. The 2013 game's
+// (its "Basic", 2 hits, is left out: the arcade games call nothing under 3)...
+typedef struct { int hits, line; } tier_t;
+static const tier_t tiers_2013[] = {
     { 3, L_TRIPLE }, { 4, L_QUAD }, { 5, L_SOLID }, { 6, L_HYPER }, { 7, L_BRUTAL },
     { 8, L_MASTER }, { 9, L_BLASTER }, { 10, L_EXTREME }, { 12, L_AWESOME }, { 14, L_MONSTER },
     { 16, L_INSANE }, { 18, L_BEASTLY }, { 21, L_KING }, { 24, L_CRAZY }, { 27, L_KILLER }, { 30, L_GODLIKE },
+    { 0, 0 }
+};
+// ...and the arcade's up to 15 hits, then the 2013 game's new names at its
+// counts, Killer between them (`extended`).
+static const tier_t tiers_extended[] = {
+    { 16, L_INSANE }, { 18, L_BEASTLY }, { 21, L_KILLER }, { 24, L_CRAZY }, { 27, L_KILLER }, { 30, L_GODLIKE },
+    { 0, 0 }
 };
 
 static struct { int16_t *pcm; uint32_t len, rate; } clips[NLINES];
@@ -92,6 +101,40 @@ static bool load_wav(const char *path, int16_t **pcm, uint32_t *len, uint32_t *r
     return *len > 0;
 }
 
+// Scale a line to the loudness of the game's own announcer
+// (game.announcer_level): files extracted from other games are often
+// mastered several times louder. Loudness: the 90th percentile of the
+// RMS of 20 ms steps, from the first sound to the last.
+static int by_size(const void *a, const void *b)
+{
+    double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y;
+}
+
+static void level_clip(int16_t *pcm, uint32_t len, uint32_t rate)
+{
+    int peak = 0;
+    for (uint32_t i = 0; i < len; i++) peak = abs(pcm[i]) > peak ? abs(pcm[i]) : peak;
+    uint32_t from = 0, to = len, step = rate / 50;
+    while (from < to && abs(pcm[from]) * 50 <= peak) from++;
+    while (to > from && abs(pcm[to - 1]) * 50 <= peak) to--;
+    uint32_t n = (to - from) / step;
+    if (!game.announcer_level || !peak || !n) return;
+    double *rms = malloc(n * sizeof *rms);
+    for (uint32_t w = 0; w < n; w++) {
+        double sum = 0;
+        for (uint32_t i = 0; i < step; i++) { double v = pcm[from + w * step + i]; sum += v * v; }
+        rms[w] = sqrt(sum / step);
+    }
+    qsort(rms, n, sizeof *rms, by_size);
+    double gain = game.announcer_level / (rms[n * 9 / 10] > 1 ? rms[n * 9 / 10] : 1);
+    free(rms);
+    for (uint32_t i = 0; i < len; i++) {
+        double v = pcm[i] * gain;
+        pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
+
 /* ---------------------------------------------------------------- */
 
 bool announcer_load(void)
@@ -106,7 +149,10 @@ bool announcer_load(void)
     int found = 0;
     for (int i = 0; i < NLINES; i++) {
         snprintf(path, sizeof path, "%s/%s.wav", dir, line_names[i]);
-        if (load_wav(path, &clips[i].pcm, &clips[i].len, &clips[i].rate)) found++;
+        if (load_wav(path, &clips[i].pcm, &clips[i].len, &clips[i].rate)) {
+            level_clip(clips[i].pcm, clips[i].len, clips[i].rate);
+            found++;
+        }
         else { free(clips[i].pcm); clips[i].pcm = NULL; }
     }
     fprintf(stderr, "announcer: %d of %d lines in %s\n", found, NLINES, dir);
@@ -127,22 +173,31 @@ const int16_t *announcer_clip(int line, uint32_t *len, uint32_t *rate)
 
 int announcer_gain(void) { return cfg.announcer_volume < 0 ? 0 : cfg.announcer_volume > 400 ? 400 : cfg.announcer_volume; }
 
-// The line for a combo the game calls by its name index k (3-12+ hits),
-// `hits` long (0: unknown). Falls back to the arcade's name for it.
-static int name_line(int k, int hits)
+// The name a combo the game calls by its name index k (3-12+ hits), `hits`
+// long (0: unknown), should get.
+static int name_for(int k, int hits)
 {
-    int line = -1;
-    if (cfg.announcer_names == 1 && hits >= 3)
-        for (size_t i = 0; i < sizeof tiers_2013 / sizeof *tiers_2013; i++)
-            if (hits >= tiers_2013[i].hits) line = tiers_2013[i].line;
-    if (line < 0 || !clips[line].pcm) line = k;
-    return clips[line].pcm ? line : -1;
+    const tier_t *t = cfg.announcer_names == 1 ? tiers_extended : cfg.announcer_names == 2 ? tiers_2013 : NULL;
+    int line = k;
+    for (; t && t->hits && hits >= 3; t++)
+        if (hits >= t->hits) line = t->line;
+    return line;
 }
 
 static int start(int line)
 {
-    if (line < 0) return -1;
     return sound_voice_playing() == line ? ANNOUNCER_KEEP : line;
+}
+
+// How to say `line` where the game calls its line `own` (`recorded`: the
+// game has a recording of it). The game's own line when it is the right
+// one and the pack is only for new lines; else the pack's file; else the
+// game's own name for the combo.
+static int say(int line, int own, bool recorded)
+{
+    if (line == own && recorded && cfg.announcer_lines == 0) return -1;
+    if (clips[line].pcm) return start(line);
+    return line != own ? say(own, own, recorded) : -1;
 }
 
 int announcer_call(uint16_t sound)
@@ -151,13 +206,13 @@ int announcer_call(uint16_t sound)
     int k = 0;
     while (k < 12 && game.combo_sounds[k] != sound) k++;
     if (k == 12) return -1;
-    if (k == 10) return start(clips[L_ULTRA].pcm ? L_ULTRA : -1);
-    if (k == 11) return start(clips[L_BREAKER].pcm ? L_BREAKER : -1);
+    if (k == 10) return say(L_ULTRA, L_ULTRA, true);
+    if (k == 11) return say(L_BREAKER, L_BREAKER, true);
     // the hit count, if what RAM holds fits the call (other game versions
     // may keep it elsewhere): name k is for k+3 hits, the last for 12 or more
     int hits = game.combo_hits ? ram2[game.combo_hits] : 0;
     if (k < 9 ? hits != k + 3 : hits < 12 || hits >= 99) hits = 0;
-    return start(name_line(k, hits));
+    return say(name_for(k, hits), k, true);
 }
 
 static bool game_muted(void)
@@ -179,7 +234,7 @@ void announcer_frame(void)
         int k = hits < 12 ? hits - 3 : 9;
         bool ultra = hits >= 13 && game.combo_ultra && (ram2[game.combo_ultra] | ram2[game.combo_ultra + 1]);
         if (ultra || game.combo_sounds[k] || game_muted()) continue;    // the game's own call, or none
-        int line = start(name_line(k, hits));
+        int line = say(name_for(k, hits), k, false);
         if (line >= 0) sound_voice_start(line);
     }
 }

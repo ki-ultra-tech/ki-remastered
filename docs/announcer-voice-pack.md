@@ -1,12 +1,13 @@
 # Announcer voice pack
 
-Plays the announcer's combo calls from WAV files you supply, in place of
-the game's own lines: for example the announcer of the 2013 Killer Instinct,
-taken from your own copy of that game. With the 2013 names, a combo gets the
-2013 game's name for its length (Triple, Quad, Solid ... Godlike) instead of
-the arcade's (Triple ... Killer). UltraCombo 2 shows combo names without
-saying them; with a pack, they are said. Off by default, and the emulation
-is the same with it on or off.
+Adds combo calls from WAV files you supply, such as the 2013 Killer
+Instinct's, taken from your own copy of that game. By default the game's
+own lines stay as they are for every combo the arcade names, and the pack
+adds the 2013 game's new names for long combos: Insane, Beastly, Crazy and
+Godlike. It can also replace every line, or follow the 2013 game's names
+all the way (Triple, Quad, Solid ... Godlike). UltraCombo 2 shows combo
+names without saying them; with a pack, they are said. Off by default, and
+the emulation is the same with it on or off.
 
 ## Using it
 
@@ -14,9 +15,15 @@ is the same with it on or off.
    see [launchers.md](launchers.md)), or name another folder in
    `paths.announcer`. File names are below. A line you leave out keeps the
    game's own.
-2. Menu → Game & system → **Combo announcer**: Original, Voice pack with
-   2013 names, or Voice pack with arcade names. It applies straight away.
-   The row is shown in both games.
+2. Menu → Game & system → **Combo announcer**. It applies straight away,
+   and the row is shown in both games:
+   - **Original**: the game's lines only.
+   - **Original + 2013 names past 15 hits** (`extended`, `new`): the game's
+     lines up to 15 hits, then Insane, Beastly, Crazy and Godlike at the
+     2013 game's counts, and the game's Killer between them. In UltraCombo
+     2 every name comes from the pack.
+   - **2013 names, all from pack** (`2013`, `all`).
+   - **Arcade names, all from pack** (`arcade`, `all`).
 3. The log (`ki1.log`, `ki2.log`) says what was found:
    `announcer: 19 of 19 lines in ...`.
 
@@ -25,39 +32,45 @@ Settings, in `[audio]` of `ki1.ini` / `ki2.ini` (or `--set`):
 | Setting | Values | |
 |---|---|---|
 | `announcer_pack` | `no` (default), `yes` | use the pack |
-| `announcer_names` | `2013` (default), `arcade` | which name a combo gets |
+| `announcer_names` | `extended` (default), `arcade`, `2013` | which name a combo gets |
+| `announcer_lines` | `new` (default), `all` | `new`: the game's own line wherever it calls the right name, the pack for the rest; `all`: every line the pack has |
 | `announcer_volume` | 0-400 (default 100) | the pack's lines, in percent |
 
 and `[paths] announcer` (empty: `announcer/` in the data folder).
 
 The files can be PCM (8, 16, 24 or 32-bit) or 32-bit float, at any sample
-rate, mono or stereo (mixed to mono). Trim any silence before the line so
-it comes in on time.
+rate, mono or stereo (mixed to mono). Each is levelled to the loudness of
+the game's own announcer, so lines mastered louder (the 2013 game's are
+five to eight times louder) sit with the arcade's; `announcer_volume`
+adjusts from there. Trim any silence before the line so it comes in on time.
 
-| File | Arcade names: hits | 2013 names: hits |
-|---|---|---|
-| `triple.wav` | 3 | 3 |
-| `super.wav` | 4 | |
-| `quad.wav` | | 4 |
-| `solid.wav` | | 5 |
-| `hyper.wav` | 5 | 6 |
-| `brutal.wav` | 6 | 7 |
-| `master.wav` | 7 | 8 |
-| `blaster.wav` | 9 | 9 |
-| `extreme.wav` | | 10-11 |
-| `awesome.wav` | 8 | 12-13 |
-| `monster.wav` | 10 | 14-15 |
-| `insane.wav` | | 16-17 |
-| `beastly.wav` | | 18-20 |
-| `king.wav` | 11 | 21-23 |
-| `crazy.wav` | | 24-26 |
-| `killer.wav` | 12 or more | 27-29 |
-| `godlike.wav` | | 30 or more |
-| `ultra.wav` | an Ultra | an Ultra |
-| `combo-breaker.wav` | a combo breaker | a combo breaker |
+| File | `arcade`: hits | `extended`: hits | `2013`: hits |
+|---|---|---|---|
+| `triple.wav` | 3 | 3 | 3 |
+| `super.wav` | 4 | 4 | |
+| `quad.wav` | | | 4 |
+| `solid.wav` | | | 5 |
+| `hyper.wav` | 5 | 5 | 6 |
+| `brutal.wav` | 6 | 6 | 7 |
+| `master.wav` | 7 | 7 | 8 |
+| `blaster.wav` | 9 | 9 | 9 |
+| `extreme.wav` | | | 10-11 |
+| `awesome.wav` | 8 | 8 | 12-13 |
+| `monster.wav` | 10 | 10 | 14-15 |
+| `insane.wav` | | 16-17 | 16-17 |
+| `beastly.wav` | | 18-20 | 18-20 |
+| `king.wav` | 11 | 11 | 21-23 |
+| `crazy.wav` | | 24-26 | 24-26 |
+| `killer.wav` | 12 or more | 12-15, 21-23, 27-29 | 27-29 |
+| `godlike.wav` | | 30 or more | 30 or more |
+| `ultra.wav` | an Ultra | an Ultra | an Ultra |
+| `combo-breaker.wav` | a combo breaker | a combo breaker | a combo breaker |
 
-With 2013 names, a combo whose 2013 file is missing gets the arcade name's
-file, and without that the game's own line. The 2013 game's "Basic" (2
+With `new`, only `insane`, `beastly`, `crazy` and `godlike` are used in
+UltraCombo, since the game has its own recording of every other line;
+UltraCombo 2 has recordings only of the Ultra and the combo breaker. A
+combo whose file is missing gets the game's own name for it: its own line,
+or the pack's file for that name with `all`. The 2013 game's "Basic" (2
 hits) isn't used: the arcade games call nothing under 3 hits. The game
 stutters "C-C-C-Combo breaker" by calling it four times; the pack plays its
 file once, so put the whole line in it.
@@ -97,7 +110,9 @@ Microsoft Store, for Windows only.
    more than one announcer voice: pick one and take all its lines from it.
    [wwiser](https://github.com/bnnm/wwiser) can show which of the game's
    events plays which sound, if you need to narrow it down.
-4. Copy the ones you want into `announcer/` under the names above.
+4. Copy the ones you want into `announcer/` under the names above. Where
+   the game's files have names, the combo calls are like
+   `ANN_GodLikeCombo_CS_01.wav`, with several takes of each.
 
 Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
 `*.wav` are in `.gitignore`.
@@ -108,8 +123,14 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   plays it. The game profile (`game.h`) has the sound board's numbers for
   the combo calls (`combo_sounds`) and where the game keeps each player's
   combo display and hit count (`combo_display`, `combo_hits`,
-  `combo_quiet`, `combo_ultra`, `sound_mute`). A version whose profile has
-  no `combo_sounds` gets no pack and no menu row.
+  `combo_quiet`, `combo_ultra`, `sound_mute`), and how loud its own
+  announcer is (`announcer_level`, the 90th percentile of the lines' RMS
+  over 20 ms, measured from a run with them taken out), which each file is
+  levelled to as it loads. A version whose profile has no `combo_sounds`
+  gets no pack and no menu row.
+- With `announcer_lines = new`, a call is left alone when the game's own
+  line is the name the combo should get, so those lines are exactly the
+  game's.
 - The game sends the sound board a number for each call. The board always
   gets it, so the emulation doesn't change. When it is a call the pack
   replaces, what you hear comes from a stand-in: a copy of the board made

@@ -41,7 +41,8 @@ typedef struct {
     int  volume;               // 0-100
     int  audio_latency_ms;
     bool announcer_pack;       // the announcer's combo calls from WAV files (announcer.h)
-    int  announcer_names;      // which names it calls: 0 the arcade's, 1 the 2013 game's by hit count
+    int  announcer_names;      // which names: 0 the arcade's, 1 those and the 2013 game's new ones past 15 hits, 2 the 2013 game's
+    int  announcer_lines;      // 0: the game's own line where it calls the right name, 1: every line the pack has
     int  announcer_volume;     // its lines, percent
 
     int  boot_skip_frames;     // run this many frames unthrottled and silent at startup

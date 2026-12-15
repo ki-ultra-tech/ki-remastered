@@ -71,6 +71,11 @@ typedef struct {
     uint32_t combo_display, combo_hits, combo_quiet, combo_ultra, sound_mute[2];
     int combo_call_at;
     uint16_t combo_sounds[12];
+    // How loud the game's own announcer lines are at the factory volume (the
+    // 90th percentile of their RMS over 20 ms, in output samples, measured
+    // by subtracting a run with them taken out): the pack's are levelled to
+    // it. 0 leaves them as they are.
+    uint16_t announcer_level;
     // What a combo breaker earns (KI1: the spark on the life bar, KI2: the
     // super meter), same step as health: training mode keeps it at least at
     // power_full. power_name names the menu row.
