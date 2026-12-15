@@ -760,7 +760,7 @@ static void on_piccopy(uint32_t pc, bool link, const cpu_t *c, void *user)
 
 /* A whole picture drawn from a run-length code (profile rlepic): the title
    screen. Entered with v0 = where (+ 0x28000, the framebuffer at 0x58000,
-   when the byte at blit_dest isn't 0), the code at *(v1 + a1) + 4, s0 = the
+   when the byte at rlepic_flip isn't 0), the code at *(v1 + a1) + 4, s0 = the
    bytes from a row's first pixel to its last and t7 the step between
    pixels: 240 rows, made of runs, each a count c and a big-endian colour
    for c + 1 pixels, a run going on from the end of one row into the next.
@@ -772,7 +772,8 @@ static void on_rlepic(uint32_t pc, bool link, const cpu_t *c, void *user)
     uint32_t op;
     uint8_t other;
     if (!hook_peek(game.rlepic + 16, &op, 4) || op != game.rlepic_op || (int32_t)c->r[16] != 638 || c->r[15] != 2) return;
-    if (!hook_peek(0x88000000u + game.blit_dest, &other, 1)) return;
+    if (!game.rlepic_flip) other = 0;
+    else if (!hook_peek(game.rlepic_flip, &other, 1)) return;
     uint32_t fb = ((uint32_t)c->r[2] + (other ? 0x28000u : 0)) & 0x1fffffff;
     if (fb != 0x30000 && fb != 0x58000) return;
     uint32_t at = peek32((uint32_t)c->r[3] + (uint32_t)c->r[5]) + 4;
@@ -800,10 +801,25 @@ static void on_rlepic(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
 
+// A whole screen copied into framebuffer fb, passed on as a movie's frame.
+static void pass_screen(const uint16_t *px, uint32_t fb, uint64_t hash)
+{
+    static uint8_t pic_of[320 * 240];
+    static int16_t src[320 * 240 * 2];
+    for (int p = 0; p < 320 * 240; p++) {
+        pic_of[p] = 1;
+        src[2 * p] = (int16_t)(2 * (p % 320));
+        src[2 * p + 1] = (int16_t)(p / 320);
+    }
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    d.pic[0] = (bg_picture_t){ hash, px, 320, 240, false };
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
 /* A whole picture copied in from those decoded into RAM earlier (profile
    picbank): the high scores' background, a movie's frames decoded at once.
    a0: which, at picbank_src + a0 x 320 x 240 x 2; into the framebuffer at
-   *picbank_fb. Passed on as a movie's frame. */
+   *picbank_fb. */
 static void on_picbank(uint32_t pc, bool link, const cpu_t *c, void *user)
 {
     (void)pc; (void)link; (void)user;
@@ -813,17 +829,102 @@ static void on_picbank(uint32_t pc, bool link, const cpu_t *c, void *user)
     fb &= 0x1fffffff;
     if (fb != 0x30000 && fb != 0x58000) return;
     static uint16_t px[320 * 240];
+    if (!hook_peek(game.picbank_src + n * (uint32_t)sizeof px, px, sizeof px)) return;
+    pass_screen(px, fb, sprite_hash(px, sizeof px));
+}
+
+/* A whole screen copied (profile screencopy), v0 = from, v1 = to: KI2
+   keeps a still screen (the Midway and warning screens, the high scores)
+   in RAM and copies it into the framebuffer each frame before drawing over
+   it. One from RAM is passed on once it's been copied in unchanged, or if
+   it was copied there from a framebuffer (into the other one): a fade
+   copies in a new one each frame, too many to upscale. */
+static void on_screencopy(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    enum { SEEN = 4 };
+    static struct { uint32_t from; uint64_t hash; } seen[SEEN];
+    static int next;
+    uint32_t op, from = (uint32_t)c->r[2], to = (uint32_t)c->r[3], f = from & 0x1fffffff, t = to & 0x1fffffff;
+    if (!hook_peek(game.screencopy + 16, &op, 4) || op != game.screencopy_op) return;
+    bool from_fb = f == 0x30000 || f == 0x58000, to_fb = t == 0x30000 || t == 0x58000;
+    if (from_fb == to_fb) return;
+    static uint16_t px[320 * 240];
+    if (!hook_peek(from, px, sizeof px)) return;
+    uint64_t h = sprite_hash(px, sizeof px);
+    uint32_t ram = from_fb ? to : from;
+    int i = 0;
+    while (i < SEEN && seen[i].from != ram) i++;
+    if (i == SEEN) {
+        i = next;
+        next = (next + 1) % SEEN;
+        seen[i].from = ram; seen[i].hash = h ^ 1;
+    }
+    if (to_fb && seen[i].hash == h) pass_screen(px, t, h);
+    seen[i].hash = h;
+}
+
+/* A picture the game has just drawn into a fixed place (profile framepic):
+   KI2's bios play a small animation in a box, 8-bit pixels through a
+   palette, a frame each video frame. The routine called next (framepic,
+   from framepic_back) is watched instead, and the box (framepic_rect: x,
+   y, width, rows) read from the framebuffer then, passed on as a movie's
+   frame. */
+static void on_framepic(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb = draw_buffer() ? 0x58000 : 0x30000;
+    if ((uint32_t)c->r[31] != game.framepic_back || !hook_peek(game.framepic + 16, &op, 4) || op != game.framepic_op) return;
+    int x0 = game.framepic_rect[0], y0 = game.framepic_rect[1], w = game.framepic_rect[2], rows = game.framepic_rect[3];
+    if (w <= 0 || rows <= 0 || x0 + w > 320 || y0 + rows > 240) return;
+    static uint16_t px[320 * 240], pic[320 * 240];
     static uint8_t pic_of[320 * 240];
     static int16_t src[320 * 240 * 2];
-    if (!hook_peek(game.picbank_src + n * (uint32_t)sizeof px, px, sizeof px)) return;
-    for (int p = 0; p < 320 * 240; p++) {
-        pic_of[p] = 1;
-        src[2 * p] = (int16_t)(2 * (p % 320));
-        src[2 * p + 1] = (int16_t)(p / 320);
-    }
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
-    d.pic[0] = (bg_picture_t){ sprite_hash(px, sizeof px), px, 320, 240, false };
+    if (!hook_peek(0x80000000u | fb, px, sizeof px)) return;
+    memset(pic_of, 0, sizeof pic_of);
+    for (int y = 0; y < rows; y++)
+        for (int x = 0; x < w; x++) {
+            int p = (y0 + y) * 320 + x0 + x;
+            pic[y * w + x] = px[p];
+            pic_of[p] = 1;
+            src[2 * p] = (int16_t)(2 * x);
+            src[2 * p + 1] = (int16_t)y;
+        }
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, x0, y0 };
+    d.pic[0] = (bg_picture_t){ sprite_hash(pic, (size_t)w * rows * 2), pic, w, rows, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
+/* A picture drawn at twice its size (profile halfpic): KI2's animations
+   behind its logo, 160 x 120 pixels of 8 bits from v1, each a colour in
+   the palette at halfpic_pal (15-bit, by the pixel's value / 2), drawn
+   over the whole framebuffer at v0: the colours at even columns, the two
+   either side averaged between them (the last row's last with the next
+   byte's), and each odd row the two either side averaged (the last a
+   copy). Worked out on the way in and passed on as a movie's frame. */
+static uint16_t avg555(uint16_t a, uint16_t b)
+{
+    return (uint16_t)((((a >> 1) & 0x3def) + ((b >> 1) & 0x3def)) | ((a ^ b) & 0x0421));
+}
+
+static void on_halfpic(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb = (uint32_t)c->r[2] & 0x1fffffff;
+    if (!hook_peek(game.halfpic + 16, &op, 4) || op != game.halfpic_op || (fb != 0x30000 && fb != 0x58000)) return;
+    static uint8_t in[160 * 120 + 1];
+    static uint16_t pal[128], px[320 * 240];
+    if (!hook_peek((uint32_t)c->r[3], in, sizeof in) || !hook_peek(game.halfpic_pal, pal, sizeof pal)) return;
+    for (int y = 0; y < 120; y++)
+        for (int x = 0; x < 160; x++) {
+            uint16_t a = pal[in[y * 160 + x] >> 1], b = pal[in[y * 160 + x + 1] >> 1];
+            px[y * 640 + 2 * x] = a;
+            px[y * 640 + 2 * x + 1] = avg555(a, b);
+        }
+    for (int y = 1; y < 239; y += 2)
+        for (int x = 0; x < 320; x++) px[y * 320 + x] = avg555(px[(y - 1) * 320 + x], px[(y + 1) * 320 + x]);
+    memcpy(&px[239 * 320], &px[238 * 320], 320 * 2);
+    pass_screen(px, fb, sprite_hash(px, sizeof px));
 }
 
 /* A letter of text (profile glyph), drawn at the routine's entry with a2 =
@@ -1111,6 +1212,9 @@ bool bgframes_watch(bgframe_watch_fn fn)
         if (game.piccopy) vf_hooked = vf_hooked && hook_add(game.piccopy, on_piccopy, NULL);
         if (game.rlepic) vf_hooked = vf_hooked && hook_add(game.rlepic, on_rlepic, NULL);
         if (game.picbank) vf_hooked = vf_hooked && hook_add(game.picbank, on_picbank, NULL);
+        if (game.screencopy) vf_hooked = vf_hooked && hook_add(game.screencopy, on_screencopy, NULL);
+        if (game.framepic) vf_hooked = vf_hooked && hook_add(game.framepic, on_framepic, NULL);
+        if (game.halfpic) vf_hooked = vf_hooked && hook_add(game.halfpic, on_halfpic, NULL);
         if (game.shrink) vf_hooked = vf_hooked && hook_add(game.shrink, on_shrink, NULL);
         if (game.piccheck) vf_hooked = vf_hooked && hook_add(game.piccheck, on_piccheck, NULL);
         if (game.layers) vf_hooked = vf_hooked && hook_add(game.layers, on_layers, NULL) &&
