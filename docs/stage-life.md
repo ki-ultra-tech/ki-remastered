@@ -27,7 +27,7 @@ What each stage gets:
 
 | Killer Instinct | |
 |---|---|
-| The boxing gym | dust in the lamplight |
+| The boxing gym (Combo's) | a faint haze, no specks in the air |
 | The library | dust in the firelight, warm haze |
 | The street | rain, and nothing else |
 | The temple in the snow (Glacius's) | heavy snow |
