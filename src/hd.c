@@ -28,6 +28,7 @@ typedef struct {
     int rx, ry, rw, rh;             // the snapshot rectangle
     uint32_t under, after;          // where its pixels are in the pool; after: NONE until taken
     bool darkens;                   // a shadow: darkens what is under it
+    bool deep;                      // through a table, to as little as 1/8 (the bios' panel)
     bool text;                      // a letter (palette: hd_item_t's)
 } draw_t;
 
@@ -481,7 +482,7 @@ static void on_darken(int buffer, int x0, int y0, int x1, int y1)
     if (l->n == MAX_DRAWS || l->full) { l->full = true; return; }
     draw_t *d = &l->d[l->n];
     memset(d, 0, sizeof *d);
-    d->darkens = true;
+    d->darkens = d->deep = true;
     d->rx = x0; d->ry = y0; d->rw = x1 - x0; d->rh = y1 - y0;
     uint32_t sz = (uint32_t)(d->rw * d->rh);
     if (l->used + sz > POOL) { l->full = true; return; }
@@ -864,14 +865,15 @@ static uint32_t xrgb(uint16_t p)
 
 /* How much a shadow darkened pixel u to a: 1 - a / u, if it is that for
    each colour (the blitter halves them, and blends the edges of its runs
-   1/4, 1/2 or 3/4 of the way to that); else 0. */
-static int darkening(uint16_t u, uint16_t a)
+   1/4, 1/2 or 3/4 of the way to that; the bios' panel is darker) and a / u
+   is at least least; else 0. */
+static int darkening(uint16_t u, uint16_t a, double least)
 {
     int su = 0, sa = 0;
     for (int ch = 0; ch < 3; ch++) { su += u >> 5 * ch & 31; sa += a >> 5 * ch & 31; }
     if (su < 6 || sa >= su) return 0;
     double f = (double)sa / su;
-    if (f < 0.4) return 0;
+    if (f < least) return 0;
     for (int ch = 0; ch < 3; ch++)
         if (fabs((a >> 5 * ch & 31) - f * (u >> 5 * ch & 31)) > 1.5) return 0;
     return (int)((1 - f) * 255 + 0.5);
@@ -936,7 +938,7 @@ int hd_prepare(uint32_t *picture, uint8_t *cover, hd_item_t *items, int max,
             for (int x = 0; x < d->rw; x++) {
                 int j = y * d->rw + x, p = (d->ry + y) * 320 + d->rx + x, dk;
                 if (u[j] == a[j] || last[p] != i + 1 || k[p] != a[j] || !shown.bd_layer[p] || u[j] != shown.bd[p]) continue;
-                if (!(dk = darkening(u[j] & 0x7fff, a[j] & 0x7fff))) continue;
+                if (!(dk = darkening(u[j] & 0x7fff, a[j] & 0x7fff, d->deep ? 0.1 : 0.4))) continue;
                 k[p] = u[j];
                 bd_dark[p] = (uint8_t)dk;
                 cover[p] = 0;
@@ -1024,4 +1026,4 @@ int hd_draws(hd_draw_t *out, int max)
     return n;
 }
 
-int hd_darkening(uint16_t under, uint16_t after) { return darkening(under & 0x7fff, after & 0x7fff); }
+int hd_darkening(uint16_t under, uint16_t after) { return darkening(under & 0x7fff, after & 0x7fff, 0.4); }
