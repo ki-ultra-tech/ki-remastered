@@ -14,6 +14,7 @@ static const stage_life_t ki1_life[] = {
     {   5, { { LIFE_DUST, 50 } },                         20, 0xffb46c,  35,  10, 110, true,  false,  0 }, // the canyon at sunset
     {   6, { { LIFE_DUST, 40 } },                         15, 0x849cc3,  35,  25, 150, false, false,  0 }, // the desert at night
     {   7, { { LIFE_RAIN, 75 } },                        -18, 0x7c8cb4,   0,   0, 140, false, false,  0 }, // the rooftop at night (Orchid's): rain only
+    {   8, { { LIFE_NONE, 0 } },                           0, 0xd8b08c,   0,   0, 150, false, false,  0 }, // the rooftop at sunset (Cinder's): only the dust of landings
     {  10, { { LIFE_EMBERS, 50 }, { LIFE_DUST, 30 } },     4, 0xdb843c,  25,  15, 130, false, false,  0 }, // the golden temple
     {  11, { { LIFE_SNOW, 100 } },                        30, 0xe4ecf8,  40,  35, 125, false, false,  0 }, // the mountain in the snow
     {  12, { { LIFE_DUST, 40 } },                          2, 0x6c8463,  20,  45, 140, false, false,  0 }, // the ship's hold

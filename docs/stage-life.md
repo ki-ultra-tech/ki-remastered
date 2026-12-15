@@ -3,7 +3,7 @@
 An option that gives the stages weather and air: snow, rain, embers, dust,
 ash, sparks, petals or fireflies, haze round the far ground and mist on the
 floor, heat shimmer over the hot stages, lightning in the storms, and
-splashes where a fighter lands in the rain. It is off by default, so the games look as the arcade did until you turn it on.
+dust (or snow, or splashes) where a fighter lands. It is off by default, so the games look as the arcade did until you turn it on.
 
 It works over the original sprites and over [HD sprites](../README.md#hd-sprites-experimental),
 with or without [glow and soft shadows](glow-and-soft-shadows.md), and
@@ -35,6 +35,7 @@ What each stage gets:
 | The canyon at sunset | blowing dust, heat shimmer |
 | The desert at night | dust, cold haze |
 | The rooftop at night (Orchid's) | rain, and nothing else |
+| The rooftop at sunset (Cinder's) | only the dust of landings |
 | The golden temple | embers and dust |
 | The mountain in the snow | heavy snow, wind |
 | The ship's hold | dust, low mist |
@@ -56,8 +57,10 @@ What each stage gets:
 | The ship in a storm | heavy rain, lightning |
 | The laboratory | sparks and dust |
 
-On the rainy stages a fighter landing from a jump, or knocked down,
-throws up a splash round its feet, bigger the harder it comes down.
+Every stage in the tables also gets a puff where a fighter lands, from a
+jump or knocked down, bigger the harder it comes down: dust the colour of
+the floor under it, snow on the snowy stages (powder and flakes thrown up),
+and drops splashing up on the wet ones.
 
 ## Depth and parallax
 
@@ -97,15 +100,16 @@ even where the stage's own art is one flat picture.
   `0x861c0`, KI2 `0x7f5680`), in 24.8 picture pixels;
 - whether a fight is on: the fighters' blocks (profile `fighter_p1`), as
   training mode reads them;
-- on the rainy stages, where each fighter is: in its block, the same in
+- where each fighter is: in its block, the same in
   both games, its feet on the picture (16-bit whole pixels, across at
   profile `fighter_x` = `0x6a`, down at `fighter_y` = `0x6e`) and how high
   it is off the floor (32-bit, 8.8, `fighter_air` = `0x0c`; 0 on it). A
   landing is seen as it happens, on a drawn frame where a fighter that was
   off the floor is on it again, and kept by its frame number, where on the
-  stage and how fast it came down; its splash is then a function of the
-  time since, like the rest. KI2's camera word grows as the view moves
-  right and KI1's shrinks (profile `camera_reversed`), which the splashes
+  stage, how fast it came down and the floor's colour round its feet (the
+  stage's own pixels, through the stage mask); its puff is then a function
+  of the time since, like the rest. KI2's camera word grows as the view moves
+  right and KI1's shrinks (profile `camera_reversed`), which the puffs
   allow for so they stay on the floor; the air moves by the word as the
   game keeps it, which looked better in play testing.
 
@@ -150,13 +154,13 @@ in front of them.
 
 - Stages not in the table get nothing. KI1's table has every stage the
   game picks from (its own tables: 0-8, 10-12, 15 and 20, and 14 for the
-  last one-player fight) but Cinder's rooftop at sunset (8), which is left
-  as it was after play testing; KI2's numbers 2, 9, 10, 13 and 14 weren't
+  last one-player fight), Cinder's rooftop at sunset (8) with only the
+  dust of landings; KI2's numbers 2, 9, 10, 13 and 14 weren't
   reached. Adding one is a
   row in the profile. `KI2_LIFE_DEBUG=1` prints, every second of a drawn
   frame, the stage number it reads, whether a fight is on, the camera and
   how far it has faded in, and says when a stage isn't in the table; and
-  each landing it sees on a rainy stage, with where and how fast.
+  each landing it sees, with where and how fast.
 - Landings are seen only on drawn frames: a headless run sees one only if
   `KI2_HD_SHOT` takes every frame from the jump to the landing.
 - The horizon rows, colours and amounts were tuned by eye from 4K

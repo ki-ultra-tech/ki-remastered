@@ -158,7 +158,7 @@ typedef struct {
     // fighter_x, _y, _air: offsets in a fighter's block (fighter_p1) of
     // where its feet are on the picture (16-bit, whole pixels across and
     // down) and how high it is off the floor (32-bit, 8.8; 0 on it), for
-    // the splash it throws up landing in the rain; 0 = not known.
+    // the dust (snow, splash) it kicks up landing; 0 = not known.
     uint32_t stage, camera_x;
     bool camera_reversed;
     uint32_t fighter_x, fighter_y, fighter_air;
