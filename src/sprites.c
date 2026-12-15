@@ -708,6 +708,48 @@ static void on_piccopy(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
 
+/* A whole picture drawn from a run-length code (profile rlepic): the title
+   screen. Entered with v0 = where (+ 0x28000, the framebuffer at 0x58000,
+   when the byte at blit_dest isn't 0), the code at *(v1 + a1) + 4, s0 = the
+   bytes from a row's first pixel to its last and t7 the step between
+   pixels: 240 rows, made of runs, each a count c and a big-endian colour
+   for c + 1 pixels, a run going on from the end of one row into the next.
+   Whole rows of 320 pixels into a framebuffer are passed on as a movie's
+   frame, worked out on the way in. */
+static void on_rlepic(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op;
+    uint8_t other;
+    if (!hook_peek(game.rlepic + 16, &op, 4) || op != game.rlepic_op || (int32_t)c->r[16] != 638 || c->r[15] != 2) return;
+    if (!hook_peek(0x88000000u + game.blit_dest, &other, 1)) return;
+    uint32_t fb = ((uint32_t)c->r[2] + (other ? 0x28000u : 0)) & 0x1fffffff;
+    if (fb != 0x30000 && fb != 0x58000) return;
+    uint32_t at = peek32((uint32_t)c->r[3] + (uint32_t)c->r[5]) + 4;
+    if (at < 0x88000000u || at >= 0x88800000u) return;
+    static uint16_t px[320 * 240];
+    static uint8_t pic_of[320 * 240], code[3 * 1024];
+    static int16_t src[320 * 240 * 2];
+    for (int n = 0; n < 320 * 240;) {               // read on a little at a time
+        int runs = 1024;
+        while (runs > 1 && !hook_peek(at, code, 3 * (size_t)runs)) runs /= 2;
+        if (!hook_peek(at, code, 3 * (size_t)runs)) return;
+        for (int i = 0; i < runs && n < 320 * 240; i++) {
+            uint16_t v = (uint16_t)(code[3 * i + 1] << 8 | code[3 * i + 2]);
+            for (int k = 0; k <= code[3 * i] && n < 320 * 240; k++) px[n++] = v;
+        }
+        at += 3u * (uint32_t)runs;
+    }
+    for (int p = 0; p < 320 * 240; p++) {
+        pic_of[p] = 1;
+        src[2 * p] = (int16_t)(2 * (p % 320));
+        src[2 * p + 1] = (int16_t)(p / 320);
+    }
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    d.pic[0] = (bg_picture_t){ sprite_hash(px, sizeof px), px, 320, 240, false };
+    for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
+}
+
 /* A letter of text (profile glyph), drawn at the routine's entry with a2 =
    the character, a0 = the row, v1 = the column. glyph_vars: the byte that
    makes the shadow black, the byte that turns off the characters' own
@@ -991,6 +1033,7 @@ bool bgframes_watch(bgframe_watch_fn fn)
                                    hook_add(game.movie[1], on_movie, NULL) && hook_add(game.movie_done, on_movie, NULL);
         if (game.addpic) vf_hooked = vf_hooked && hook_add(game.addpic, on_addpic, NULL);
         if (game.piccopy) vf_hooked = vf_hooked && hook_add(game.piccopy, on_piccopy, NULL);
+        if (game.rlepic) vf_hooked = vf_hooked && hook_add(game.rlepic, on_rlepic, NULL);
         if (game.shrink) vf_hooked = vf_hooked && hook_add(game.shrink, on_shrink, NULL);
         if (game.piccheck) vf_hooked = vf_hooked && hook_add(game.piccheck, on_piccheck, NULL);
         if (game.layers) vf_hooked = vf_hooked && hook_add(game.layers, on_layers, NULL) &&

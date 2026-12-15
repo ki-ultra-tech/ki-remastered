@@ -102,6 +102,9 @@ typedef struct {
     // intros' clouds; sprites.c): its address, the instruction 16 bytes in,
     // the picture, and its variables (sprites.c says which).
     uint32_t piccopy, piccopy_op, piccopy_src, piccopy_vars[3];
+    // The routine that draws a whole picture from a run-length code (the
+    // title screen; sprites.c): its address and the instruction 16 bytes in.
+    uint32_t rlepic, rlepic_op;
     // The routine that draws a letter of text into the framebuffer, blending
     // its edges (the attract mode's bios; sprites.c): its address, the
     // instruction 16 bytes in, and its variables (sprites.c says which).
