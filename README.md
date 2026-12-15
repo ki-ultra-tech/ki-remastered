@@ -73,7 +73,7 @@ The remaster is being built in draft pull requests:
 
 | Area | What | Status |
 |---|---|---|
-| HD art | Sprites, backgrounds, floors and shadows, extracted from your disk image, upscaled by an AI model on your GPU and redrawn at the screen's resolution | Working and experimental: [#3](https://github.com/x2c/KI-Remastered/pull/3) |
+| HD art | Sprites, backgrounds, floors and shadows, extracted from your disk image, upscaled by an AI model on your GPU and redrawn at the screen's resolution | Working and experimental, attract mode included: [docs/hd-art.md](docs/hd-art.md) |
 | Renderer hooks | Read-only hooks that show the renderer what each frame draws, and a translator test | [#2](https://github.com/x2c/KI-Remastered/pull/2) |
 | Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3, for anyone without an art pack | [#1](https://github.com/x2c/KI-Remastered/pull/1) |
 | Documentation | A page for every feature, and the house rules for contributors | [#5](https://github.com/x2c/KI-Remastered/pull/5) |
@@ -501,6 +501,7 @@ until it has. It doesn't apply while a shader preset is on.
 `--only-captured` with `--capture DIR` (folders recorded with
 `KI2_SPRITES=DIR`) limits the pack to the characters seen in a recording,
 for a quick test.
+See [docs/hd-art.md](docs/hd-art.md).
 
 ### Glow and soft shadows
 
