@@ -6,6 +6,7 @@ ultracombo
 *.bin
 ki2.ini
 /screenshots/
+/announcer/
 /states/
 /deps/
 /build-win/

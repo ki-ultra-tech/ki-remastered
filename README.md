@@ -374,6 +374,9 @@ in `gamecontrollerdb.txt` beside the program.
   as the cabinet's hard disk did, so the VS screen holds while the fight
   loads and the announcer finishes, as in the arcade. Instant skips the wait.
   It applies straight away; in netplay the host's choice applies to both.
+- **Combo announcer** (Original, or a voice pack of your own WAV files with
+  the 2013 game's combo names or the arcade's): see
+  [docs/announcer-voice-pack.md](docs/announcer-voice-pack.md).
 - Volume, mute or pause in the background, auto-coin (UltraCombo 2),
   run-ahead and rewind.
 

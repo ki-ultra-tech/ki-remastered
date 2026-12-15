@@ -17,4 +17,5 @@ is the players' manual; CLAUDE.md is the guide to the code.
 | [training-mode.md](training-mode.md) | Health refill, a stopped clock, Ultra practice and a recordable dummy |
 | [netplay.md](netplay.md) | Two players over the internet with rollback |
 | [game-settings.md](game-settings.md) | Game version, CPU difficulty and the board's DIP switches |
+| [announcer-voice-pack.md](announcer-voice-pack.md) | The announcer's combo calls from your own WAV files, with the 2013 game's names |
 | [launchers.md](launchers.md) | Starting from a launcher or a MAME folder; where files are written; settings on the command line |

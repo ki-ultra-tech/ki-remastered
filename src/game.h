@@ -58,6 +58,19 @@ typedef struct {
                                 // after it), +0x03 is nonzero while the computer controls it
                                 // (a 1-player fight's opponent, attract mode demos)
     uint32_t timer_tick, timer_ones, timer_tens;   // round clock
+    // The announcer's combo calls (announcer.c). combo_display: each
+    // player's combo display, 2 bytes apart: a countdown, then the hit count
+    // (99: a combo breaker). The game calls the combo's name in the frame
+    // the countdown reaches combo_call_at, unless the byte at combo_quiet is
+    // set; combo_hits then holds that combo's hit count. combo_ultra: a
+    // 16-bit flag set during an Ultra. sound_mute: bytes that, when set, stop
+    // the game's sound calls. combo_sounds: the sound board's numbers for its
+    // calls for 3, 4... 11, 12+ hits, an Ultra and a combo breaker; 0 where
+    // it says nothing. Found by setting the countdown and hit count with
+    // KI2_POKE and logging the calls (KI2_HOOK_LOG, KI2_LOG_SOUND).
+    uint32_t combo_display, combo_hits, combo_quiet, combo_ultra, sound_mute[2];
+    int combo_call_at;
+    uint16_t combo_sounds[12];
     // What a combo breaker earns (KI1: the spark on the life bar, KI2: the
     // super meter), same step as health: training mode keeps it at least at
     // power_full. power_name names the menu row.

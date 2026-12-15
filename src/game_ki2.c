@@ -35,6 +35,11 @@ const game_t game_ki2 = {
     .bars_p1 = 0x7fc13f,        // found with KI2_POKE: preset to 1, emptying the bar ends the match
     .power_p1 = 0x7fbeb5, .power_full = 192, .power_name = "Super meter full",   // the game caps it at 192; 0x7fbeb4 is the bar shown, catching up
     .timer_tick = 0x7f7a10, .timer_ones = 0x7f7a11, .timer_tens = 0x7f7a12,
+    // the combo announcer: the game shows the names of combos but says only
+    // Ultra and combo breaker (its table of them has no sound for the rest)
+    .combo_display = 0x7f7070, .combo_hits = 0x7f7049, .combo_quiet = 0x7f7a3c, .combo_ultra = 0x7f982a,
+    .sound_mute = { 0x7ff3d4, 0x7f5710 }, .combo_call_at = 136,
+    .combo_sounds = { [10] = 0x14ea, [11] = 0x14ee },
     .vars = 0x7f0000, .vars_len = 0x10000,
 
     // checksum of the 88 bytes after it, computed by the game at 0x8802d400;

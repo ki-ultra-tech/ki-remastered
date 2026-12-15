@@ -33,6 +33,7 @@
 #include "rec_build.h"
 #include "game.h"
 #include "training.h"
+#include "announcer.h"
 #include "launch.h"
 #include "picker.h"
 #include "version.h"
@@ -331,6 +332,7 @@ void run_frame(void)
             remaining -= slice;
         }
     }
+    announcer_frame();          // reads the game's RAM only
 }
 
 void to_rgb(uint32_t *dst)
@@ -863,6 +865,7 @@ int main(int argc, char **argv)
     }
     if (!sound_init(sound_dir))
         report(false, "Some sound ROMs were not found in %s, so the game will run without sound.\n\n%s", sound_dir, files_help());
+    announcer_load();
     if (recomp_args) return recomp_snapshot(recomp_args[0], recomp_args[1], recomp_args[2]);
     check_files(rom_path, sound_dir);
     hw.dsw = getenv("KI2_DSW") ? (uint32_t)strtoul(getenv("KI2_DSW"), 0, 16) : config_dsw();

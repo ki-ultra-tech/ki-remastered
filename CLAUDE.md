@@ -23,6 +23,8 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
   - ROM or disk data, RAM snapshots (`build/snap/`), translated code
     (`build/rec/`, any `rec_*.c` / `rec_tab.c`, `cache/`);
   - audio recordings (`KI2_WAV`), screenshots or frame dumps, save states;
+  - announcer voice packs (`announcer/`): their lines come from other games,
+    such as the 2013 one, whose audio is Microsoft's;
   - sprite captures, extracted backgrounds or floors, and art packs: upscaled,
     AI-generated or redrawn art made from the games' art is derived from it;
   - any binary built after `make recomp`, which links the game code in.
@@ -49,6 +51,7 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
 | IDE disk: raw image or MAME CHD (read-only, via libchdr), settings sectors in memory and in `saves/<boot ROM>.settings` | `ide.c/h`, `third_party/libchdr/` |
 | Sound: DCS board, ADSP-2105 core | `dcs.c`, `adsp.c/h` (run loop, interpreter), `adsp_core.h` (state and instruction semantics, shared with translated sound code), `sound.h` |
 | The sound translator (ADSP-2105 to C), used at run time | `adsprec.c/h`; images to translate: `sound_code` in the profile |
+| Announcer voice pack: combo calls from the player's WAV files; the stand-in sound board that keeps the game's line out of what is heard | `announcer.c/h`, `dcs.c` |
 | Translated code: dispatcher, maps | `rec.c/h` |
 | The translator (MIPS to C), used at run time | `recomp.c/h` (`tools/recomp.py` is the original) |
 | Read-only hooks on jumps into chosen game addresses (for an HD renderer's display list), call counting | `hooks.c/h` |
