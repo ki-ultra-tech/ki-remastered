@@ -740,7 +740,7 @@ void hd_gl_draw_sprites(void)
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, a->art);
         p_glActiveTexture(GL_TEXTURE1);
-        p_glBindTexture(GL_TEXTURE_2D, a->idx);
+        p_glBindTexture(GL_TEXTURE_2D, a->idx ? a->idx : a->art);    // a picture has none: any texture, unread
         p_glUniform1f(u_order, (GLfloat)it->order);
         p_glUniform1f(u_opacity, it->translucent ? 0.5f : 1.0f);
         p_glUniform1f(u_glow, it->glow ? 1.0f : 0.0f);
