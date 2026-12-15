@@ -33,7 +33,7 @@ What each stage gets:
 | The temple in the snow (Glacius's) | heavy snow |
 | The castle's bridge | dust, mist |
 | The canyon at sunset | blowing dust, heat shimmer |
-| The desert at night | dust, cold haze |
+| The castle's roof at night | rain, and nothing else |
 | The rooftop at night (Orchid's) | rain, and nothing else |
 | The rooftop at sunset (Cinder's) | only the dust of landings |
 | The golden temple | embers and dust |
