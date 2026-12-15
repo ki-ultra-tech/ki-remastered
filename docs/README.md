@@ -14,6 +14,7 @@ is the players' manual; CLAUDE.md is the guide to the code.
 | [shaders.md](shaders.md) | Built-in filters and libretro shader presets |
 | [hd-art.md](hd-art.md) | The games' art redrawn at full resolution from a pack upscaled on the player's PC |
 | [glow-and-soft-shadows.md](glow-and-soft-shadows.md) | A soft glow round fires and sparks, and the fighters' shadows with soft edges |
+| [stage-life.md](stage-life.md) | Weather and air over the stages in a fight, in layers that move with the camera |
 | [frame-pacing.md](frame-pacing.md) | Timing frames by the display or the sound card; the performance overlay |
 | [save-states.md](save-states.md) | Save states, rewind and run-ahead |
 | [training-mode.md](training-mode.md) | Health refill, a stopped clock, Ultra practice and a recordable dummy |
