@@ -298,7 +298,7 @@ They are the game's art (never commit them).
 `KI2_HD_NATIVE=F1,F2,...` writes `native_<F>.png` and prints the pixels that still show as the game drew them, by why (docs/hd-coverage.md);
 it and `KI2_HD_SHOT` also take `A-B/N`, every Nth frame from A to B.
 With glow, soft shadows or stage life on (`video.glow`, `video.soft_shadows`, `video.stage_life`), `KI2_HD_SHOT` includes them,
-and `KI2_FX_DEBUG=1` lists each presented frame's glow draws, `KI2_LIFE_DEBUG=1` the stage stage life reads each second and each landing it sees.
+and `KI2_FX_DEBUG=1` lists each presented frame's glow draws, `KI2_LIFE_DEBUG=1` the stage that stage life reads each second and each landing it sees.
 The emulation never reads anything of the HD code: the regression hash is the same with it on.
 Packs, extracted sprites and HD screenshots are the game's art: never commit them.
 `KI2_VIRTUAL_PADS="Name,Name,?Name"` attaches SDL virtual gamepads at startup, in that order
