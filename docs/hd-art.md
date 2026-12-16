@@ -38,20 +38,34 @@ the second time on.
 A stage's backdrop can be replaced with art of your own: write it over its
 `bg_<hash>.png` in the pack (`KI2_SPRITES=DIR` lists the hashes drawn,
 `--extract-sprites` writes the originals). The art must have exactly the
-original's shape (a 960x320 backdrop: exactly 3:1) and be at least as big,
-or it isn't used. Keep in mind how the game shows it:
+original's shape and be at least as big, or it isn't used. Killer
+Instinct has three stages with a backdrop; the others are drawn from
+stage videos or from layered pictures:
+
+| Stage | Backdrop | Shape | Bands |
+|---|---|---|---|
+| Night rooftop | 960x320 | 3:1 | rows 0-73 (sky, moon) at two thirds of the speed of rows 74-319 (skyline) |
+| Sunset rooftop | 960x240 | 4:1 | one |
+| Castle roof at night | 960x204 | 80:17 | rows 0-99 (sky, moon) slower than rows 100-203 (treeline) |
+
+Keep in mind how the game shows it:
 
 - A backdrop wraps round sideways: its right edge is drawn next to its
-  left edge, and on some stages that join is on screen in a fight. The two
+  left edge, and on some stages that join is on screen in a fight (the
+  sunset rooftop shows columns 679 to 959 and then 0 to 120). The two
   edges must continue each other.
-- A stage may draw a backdrop in bands that scroll at different speeds
-  (Killer Instinct's night rooftop: rows 0 to 73 of 320, the sky and the
-  moon, move at two thirds of the speed of the skyline below). The rows
-  either side of a band's edge are shown next to each other at different
-  places across, so the sky there should be the same colour all along.
+- A stage may draw a backdrop in bands that scroll at different speeds.
+  The rows either side of a band's edge are shown next to each other at
+  different places across, so the sky there should be the same colour all
+  along.
+- The fight's floor and the building it is on hide most of the lower
+  part; the fly-in before each round shows more of it, across the whole
+  width.
 - Things the game draws into the picture or over it stay where the game
   puts them: the night rooftop's two billboards (at 195,105, 50x34, and
-  583,90, 58x39, in 960x320 pixels) and the clouds drifting over it.
+  583,90, 58x39, in 960x320 pixels), and the clouds drifting over the
+  night and sunset rooftops (one picture for both, so new cloud art
+  changes both).
 
 ## How it works
 
@@ -156,8 +170,10 @@ game's palette like the pack's, so a fade still shows.
   frames, and why ([hd-coverage.md](hd-coverage.md)).
 - The night rooftop (Killer Instinct): `tools/regress-ki1.txt` with the
   second player's start moved from frame 2060 to 2089 picked it in
-  testing. Which stage comes up depends on the settings file (its
-  audits), so copy the same one before each run. The billboards are on
+  testing on the interpreter (`KI2_NOREC=1`); with translated code, 2056
+  picked it, 2076 the sunset rooftop and 2068 the castle roof. Which
+  stage comes up depends on the settings file (its audits), so copy the
+  same one before each run. The billboards are on
   screen during the fly-in before the round (from about frame 2576 to
   2660); clouds cross the sky in the fight. With their art in the pack,
   `KI2_HD_NATIVE` shows none of the sky at the game's resolution.
