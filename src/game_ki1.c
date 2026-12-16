@@ -28,8 +28,9 @@ enum { W_TRIPLE, W_SUPER, W_HYPER, W_MASTER, W_MONSTER, W_BRUTAL, W_KING, W_BLAS
        W_KILLER, W_KILLER2 };
 
 // Letters cut from them to spell the 2013 game's names the game has no
-// picture of: column ranges of whole letters (each with its shadow), and
-// C, D and Z pieced together from parts of others. Q and X can't be.
+// picture of, and Holy Shit: column ranges of whole letters (each with its
+// shadow), and C, D and Z pieced together from parts of others. Q and X
+// can't be. A space is a gap the width of I.
 static const combo_letter_t ki1_letters[] = {
     { 'A', 18, { { W_MASTER, 22, 0, 39, 8, 1, 0 },             // not the M's dark side in column 21
                  { W_MASTER, 21, 8, 39, 13, 0, 8 } } },
@@ -41,6 +42,7 @@ static const combo_letter_t ki1_letters[] = {
                  { W_BRUTAL, 0, 3, 4, 9, 0, 3 }, { W_BRUTAL, 0, 9, 6, 13, 0, 9 }, { W_AWESOME, 87, 0, 98, 13, 6, 0 } } },
     { 'E', 16, { { W_KILLER, 54, 0, 70, 13, 0, 0 } } },
     { 'G', 19, { { W_KING, 43, 0, 62, 13, 0, 0 } } },
+    { 'H', 18, { { W_HYPER, 0, 0, 17, 1, 0, 0 }, { W_HYPER, 0, 1, 18, 13, 0, 1 } } },  // not the Y's corner
     { 'I', 8,  { { W_KILLER, 18, 0, 25, 13, 1, 0 } } },       // not the tip of the K's arm
     { 'K', 17, { { W_KILLER, 0, 0, 17, 13, 0, 0 } } },
     { 'L', 15, { { W_KILLER, 25, 0, 40, 13, 0, 0 } } },
@@ -50,6 +52,7 @@ static const combo_letter_t ki1_letters[] = {
     { 'S', 17, { { W_MASTER, 39, 0, 56, 13, 0, 0 } } },
     { 'T', 16, { { W_MASTER, 56, 0, 72, 13, 0, 0 } } },
     { 'Y', 18, { { W_HYPER, 18, 1, 35, 13, 1, 1 }, { W_HYPER, 17, 0, 34, 1, 0, 0 } } },   // not P's corner or H's dark side
+    { ' ', 8,  { { 0 } } },
     { 'Z', 16, { { W_KILLER, 54, 0, 70, 2, 0, 0 },          // E's top arm, K's arm twice down, L's foot
                  { W_KILLER, 58, 2, 69, 4, 2, 2 }, { W_KILLER, 6, 0, 17, 4, 5, 2 }, { W_KILLER, 7, 1, 17, 4, 0, 6 },
                  { W_KILLER, 25, 9, 40, 13, 0, 9 } } },

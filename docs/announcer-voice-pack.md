@@ -4,8 +4,9 @@ Adds combo calls from WAV files you supply, such as the 2013 Killer
 Instinct's, taken from your own copy of that game. By default the game's
 own lines stay as they are for every combo the arcade names, and the pack
 adds the 2013 game's new names for long combos: Insane, Beastly, Crazy and
-Godlike. It can also replace every line, or follow the 2013 game's names
-all the way (Triple, Quad, Solid ... Godlike). In UltraCombo the name on
+Godlike, and Holy Shit for any combo past 50 hits that isn't an Ultra. It
+can also replace every line, or follow the 2013 game's names all the way
+(Triple, Quad, Solid ... Godlike). In UltraCombo the name on
 screen changes to match, in the game's own lettering. UltraCombo 2 shows
 combo names without saying them; with a pack, they are said. Off by
 default, and the emulation is the same with it on or off.
@@ -22,12 +23,12 @@ default, and the emulation is the same with it on or off.
    - **Original + 2013 names past 15 hits** (`extended`, `new`): the game's
      lines up to 15 hits, then Insane, Beastly, Crazy and Godlike, three
      hits each, closer together than in the 2013 game so that none of the
-     game's names is said again past 15. In UltraCombo 2 every name comes
-     from the pack.
-   - **2013 names, all from pack** (`2013`, `all`).
+     game's names is said again past 15, and Holy Shit past 50. In
+     UltraCombo 2 every name comes from the pack.
+   - **2013 names, all from pack** (`2013`, `all`), with Holy Shit past 50.
    - **Arcade names, all from pack** (`arcade`, `all`).
 3. The log (`ki1.log`, `ki2.log`) says what was found:
-   `announcer: 19 of 19 lines in ...`.
+   `announcer: 20 of 20 lines in ...`.
 
 Settings, in `[audio]` of `ki1.ini` / `ki2.ini` (or `--set`):
 
@@ -42,8 +43,8 @@ and `[paths] announcer` (empty: `announcer/` in the data folder).
 
 The files can be PCM (8, 16, 24 or 32-bit) or 32-bit float, at any sample
 rate, mono or stereo (mixed to mono). Each is levelled to the loudness of
-the game's own line for the same call (for Insane to Godlike, its Killer,
-whose place they take), so lines mastered louder (the 2013 game's are four
+the game's own line for the same call (for Insane to Holy Shit, its
+Killer, whose place they take), so lines mastered louder (the 2013 game's are four
 to eleven times louder) sit with the arcade's; `announcer_volume` adjusts
 from there. Levelling never makes a line clip. Trim any silence before the
 line so it comes in on time.
@@ -66,12 +67,13 @@ line so it comes in on time.
 | `king.wav` | 11 | 11 | 21-23 |
 | `crazy.wav` | | 22-24 | 24-26 |
 | `killer.wav` | 12 or more | 12-15 | 27-29 |
-| `godlike.wav` | | 25 or more | 30 or more |
+| `godlike.wav` | | 25-50 | 30-50 |
+| `holy-shit.wav` | | 51 or more | 51 or more |
 | `ultra.wav` | an Ultra | an Ultra | an Ultra |
 | `combo-breaker.wav` | a combo breaker | a combo breaker | a combo breaker |
 
-With `new`, only `insane`, `beastly`, `crazy` and `godlike` are used in
-UltraCombo, since the game has its own recording of every other line;
+With `new`, only `insane`, `beastly`, `crazy`, `godlike` and `holy-shit`
+are used in UltraCombo, since the game has its own recording of every other line;
 UltraCombo 2 has recordings only of the Ultra and the combo breaker. A
 combo whose file is missing gets the game's own name for it: its own line,
 or the pack's file for that name with `all`. The 2013 game's "Basic" (2
@@ -79,10 +81,15 @@ hits) isn't used: the arcade games call nothing under 3 hits. The game
 stutters "C-C-C-Combo breaker" by calling it four times; the pack plays its
 file once, so put the whole line in it.
 
+Holy Shit isn't one of the 2013 game's lines: put in any recording you
+have of it. Like the 2013 lines, keep it to yourself if it comes from
+another game. During an Ultra the game says Ultra however long the combo,
+so Holy Shit is only for other combos.
+
 ## Names on screen
 
 In UltraCombo, when the pack says a name the game wouldn't (Insane,
-Beastly, Crazy and Godlike, or with `2013` names such as Solid), the name
+Beastly, Crazy, Godlike and Holy Shit, or with `2013` names such as Solid), the name
 the game shows with the hit count is that name too. There is nothing to
 set: it follows the announcer setting, for each line the pack has a file
 for. Where the pack says the game's own name, the game's picture stays.
@@ -90,7 +97,8 @@ for. Where the pack says the game's own name, the game's picture stays.
 The new names are made from the game's own pictures of names, with the
 same letters and colours: a name the game has a picture of (Master,
 Awesome, King ...) is drawn from that picture, and the others are spelt
-with letters cut from them (the E of Killer, the G of King, and so on).
+with letters cut from them (the E of Killer, the G of King, the H of
+Hyper, and so on), with a gap the width of an I between Holy and Shit.
 C, D, Y and Z are pieced together from parts of other letters. The game
 has no Q or X, so the `2013` names Quad and Extreme keep the game's own
 name on screen (Super, Monster).
@@ -158,7 +166,7 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   -70 LUFS and at 10 LU under the mean), from its first sound to its last,
   and it is scaled to the profile's figure for the call it stands in for:
   its own name's; for Quad, Solid and Extreme the call at the same count
-  (Super, Hyper, Monster); for Insane to Godlike, Killer's. A call the game
+  (Super, Hyper, Monster); for Insane to Holy Shit, Killer's. A call the game
   has no line for (UltraCombo 2's names) gets the mean of those it has. The
   gain stops short of clipping. The profile's figures were measured the
   same way at the board's output, on a recording with the game's line
@@ -248,8 +256,9 @@ each line, so each call can be told apart in a recording.
 - Names on screen: a headless run with `KI2_HD=PACK KI2_HD_SHOT=F,...`
   writes those frames in HD (`hd_<F>.png`) and at the game's resolution
   (`frame_<F>.ppm`); without a pack, `--headless F` writes the last frame
-  (`frame_last.ppm`, in the working folder). Poke 10, 13, 16 and 19 hits
-  (hex) for Insane, Beastly, Crazy and Godlike, and use the second
+  (`frame_last.ppm`, in the working folder). Poke 10, 13, 16, 19 and 33
+  hits (hex) for Insane, Beastly, Crazy, Godlike and Holy Shit (32 is
+  still Godlike; 3c with the Ultra flag is still Ultra), and use the second
   player's display (`F:87b63:HITS,F:87b62:89`) as well: the names are
   centred on each player's side. Check the frames as the name comes up
   (the flash, about 20 frames) and as it shrinks away. The regression
