@@ -16,16 +16,12 @@ bool announcer_load(void);
 bool announcer_on(void);
 
 // The sound board was just sent `sound` (dcs.c). -1: not one of the
-// announcer's combo calls the pack replaces; ANNOUNCER_KEEP: it is, and the
+// announcer's calls the pack replaces (its combo calls, and Danger); ANNOUNCER_KEEP: it is, and the
 // pack's line for it is already playing; else the line to play instead.
 int announcer_call(uint16_t sound);
 
-// After each frame: combo names the game shows but doesn't say (KI2), and
-// Show no mercy as a fighter goes into danger.
+// After each frame: combo names the game shows but doesn't say (KI2).
 void announcer_frame(void);
-// After a state is loaded (sound_state): whether a fighter was in danger
-// then, so going into danger is told from being in it.
-void announcer_loaded(void);
 
 // For the names shown on screen (words.h). A line by its file name without
 // .wav ("killer"), -1 if there is none; and a line's name.

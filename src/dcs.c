@@ -464,7 +464,6 @@ size_t sound_state(uint8_t *buf, bool load)
     n += adsp_state(buf ? buf + n : NULL, load);
     if (buf && load) adsp_code_reload();
     if (buf && watch.on) { if (load) resume_checkpoint(buf); else keep_checkpoint(buf); }
-    if (buf && load) announcer_loaded();        // RAM is in place by now (state.c)
     return n;
 }
 

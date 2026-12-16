@@ -9,8 +9,9 @@ can also replace every line, or follow the 2013 game's names all the way
 (Triple, Quad, Solid ... Godlike). In UltraCombo the name on
 screen changes to match, in the game's own lettering. UltraCombo 2 shows
 combo names without saying them; with a pack, they are said. A pack can
-also say Show no mercy when a fighter is left dazed at the end of a
-fight. Off by default, and the emulation is the same with it on or off.
+also say Show no mercy in place of the announcer's Danger, when a
+fighter is left dazed at the end of a fight. Off by default, and the
+emulation is the same with it on or off.
 
 ## Using it
 
@@ -89,13 +90,13 @@ so Holy Shit is only for other combos.
 
 ## Show no mercy
 
-`show-no-mercy.wav` is said when a fighter's last bar runs out and they
-are left in danger, dazed, for the winner to finish (the red flash in
-UltraCombo), in both games and with any `announcer_names`. It isn't said
-when the first bar runs out. If the pack is saying a line just then, it
-comes after it. Like Holy Shit, it isn't one of the 2013 game's lines:
-use any recording you have, and keep it to yourself. Leave the file out
-to go without it.
+`show-no-mercy.wav` replaces the announcer's "Danger", which both games
+say a moment after a fighter's last bar runs out and they are left in
+danger, dazed, for the winner to finish (in UltraCombo, while the stage
+flashes red). The first bar running out has no Danger. It is used with
+any `announcer_names` and `announcer_lines`. Like Holy Shit, it isn't one
+of the 2013 game's lines: use any recording you have, and keep it to
+yourself. Leave the file out to hear the game's Danger.
 
 ## Names on screen
 
@@ -170,20 +171,17 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   combo display and hit count (`combo_display`, `combo_hits`,
   `combo_quiet`, `combo_ultra`, `sound_mute`), and how loud its own line
   for each call is (`announcer_loudness`), which each file is levelled to
-  as it loads. `danger` is a byte that is nonzero while a fighter is in
-  danger: the danger flash's mask in UltraCombo, a flag in UltraCombo 2,
-  found by comparing fights ended on the first bar and on the last.
-  `announcer_frame()` says Show no mercy in the frame it is set; after a
-  state is loaded, `announcer_loaded()` reads it again, so run-ahead,
-  rollback and rewind don't take being in danger for going into it. A version whose profile has no `combo_sounds` gets no pack
+  as it loads. `danger_sound` is the board's number for Danger (the same
+  in both games), found by listing the calls in fights ended on the first
+  bar and on the last; it is replaced like a combo call. A version whose profile has no `combo_sounds` gets no pack
   and no menu row.
 - Levelling (`level_clip()`): a file's loudness is measured as ITU-R
   BS.1770 measures it (K-weighted, in 400 ms blocks every 100 ms, gated at
   -70 LUFS and at 10 LU under the mean), from its first sound to its last,
   and it is scaled to the profile's figure for the call it stands in for:
   its own name's; for Quad, Solid and Extreme the call at the same count
-  (Super, Hyper, Monster); for Insane to Holy Shit, and Show no mercy,
-  Killer's. A call the game
+  (Super, Hyper, Monster); for Insane to Holy Shit, Killer's; for Show no
+  mercy, Danger's. A call the game
   has no line for (UltraCombo 2's names) gets the mean of those it has. The
   gain stops short of clipping. The profile's figures were measured the
   same way at the board's output, on a recording with the game's line
@@ -241,9 +239,9 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   of names is known). In UltraCombo 2 the names stay the game's. Quad and
   Extreme can't be spelt (no Q or X).
 - During an Ultra the game's name is left alone.
-- Show no mercy is only said, never shown. In the fights tested the loser
-  lay on the floor until the win, so it is said as they go down rather
-  than as they stand dazed.
+- Show no mercy is only said, never shown, and comes where the game says
+  Danger: in the fights tested, 1.3 (UltraCombo 2) to 1.9 seconds after the
+  hit that emptied the last bar.
 - If a replaced call falls on a frame that run-ahead or a rollback runs
   again, from a state older than the last few checkpoints, the game's own
   line can be heard for that call.
@@ -277,10 +275,10 @@ each line, so each call can be told apart in a recording.
   from the start of a fight, `F:8bd8f:1,F:8bd55:4` leaves player 2 four
   points on the last bar (`8bc8f`, `8bc55` for player 1;
   `F:8bc8f:1,F:8bc55:0` puts player 1 in danger at once); in UltraCombo 2,
-  `F:7fc23f:1,F:7fc205:4`. The line should be heard once, about 20 frames
-  (UltraCombo) or 10 (UltraCombo 2) after the hit, and not when only the
-  first bar empties (`F:8bd55:4`, `F:7fc205:4`). With `--runahead 2` it
-  should still start once in the frames that are kept.
+  `F:7fc23f:1,F:7fc205:4`. The game's Danger (board number 1508, about 110
+  frames after the hit in UltraCombo, 75 in UltraCombo 2) should be
+  replaced by the line, and neither heard when only the first bar empties
+  (`F:8bd55:4`, `F:7fc205:4`).
 - Names on screen: a headless run with `KI2_HD=PACK KI2_HD_SHOT=F,...`
   writes those frames in HD (`hd_<F>.png`) and at the game's resolution
   (`frame_<F>.ppm`); without a pack, `--headless F` writes the last frame
