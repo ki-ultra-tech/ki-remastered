@@ -579,11 +579,24 @@ static bool screen_ready(void)
     return true;
 }
 
-/* A shaded floor's ramp, smooth: the game's colours have 5 bits, so a
+/* A shaded floor's ramp, smoother: the game's colours have 5 bits, so a
    gentle ramp repeats each value for a few shades, then steps, and the
-   floor shows bands. Each run of a value is put at its middle shade, and
-   the shades between two middles go evenly from one value to the next.
-   A ramp ends where a colour jumps (the table goes on with other colours). */
+   floor shows bands. Each step goes evenly from one value to the next over
+   RAMP_SOFT of the shorter run either side (at least a shade, as the
+   texture's filtering gave), leaving the middle of each run as it was: at
+   1 a steady ramp would be a straight line, at 0 the game's steps. A ramp
+   ends where a colour jumps (the table goes on with other colours). */
+#ifndef RAMP_SOFT
+#define RAMP_SOFT 0.5f
+#endif
+static float ramp_soft = RAMP_SOFT;
+
+static float step_half(int a, int b)
+{
+    float h = ramp_soft * (float)(a < b ? a : b) * 0.5f;
+    return h > 0.5f ? h : 0.5f;
+}
+
 static void smooth_ramp(const uint16_t *c, int n, uint8_t (*out)[4])
 {
     for (int s = 0, e; s < n; s = e) {
@@ -593,21 +606,27 @@ static void smooth_ramp(const uint16_t *c, int n, uint8_t (*out)[4])
             if (jump) break;
         }
         for (int ch = 0; ch < 3; ch++) {
-            float mid[256], val[256];
-            int nr = 0;
+            int start[256], len[256], nr = 0;
+            float val[256];
             for (int k = s, r; k < e; k = r) {
                 int v = c[k] >> 5 * ch & 31;
                 r = k + 1;
                 while (r < e && (c[r] >> 5 * ch & 31) == v) r++;
-                mid[nr] = (k + r - 1) * 0.5f;
-                val[nr++] = v * 255.0f / 31;
+                start[nr] = k; len[nr] = r - k; val[nr++] = v * 255.0f / 31;
             }
-            for (int k = s, j = 0; k < e; k++) {
-                while (j + 1 < nr && mid[j + 1] <= k) j++;
-                float v = k <= mid[0] ? val[0] : j + 1 == nr ? val[j] :
-                          val[j] + (val[j + 1] - val[j]) * (k - mid[j]) / (mid[j + 1] - mid[j]);
-                out[k][ch] = (uint8_t)(v + 0.5f);
-            }
+            for (int i = 0; i < nr; i++)
+                for (int k = start[i]; k < start[i] + len[i]; k++) {
+                    float v = val[i];
+                    if (i > 0) {                    // the step into this run
+                        float b = start[i] - 0.5f, h = step_half(len[i - 1], len[i]);
+                        if (k < b + h) v = val[i - 1] + (val[i] - val[i - 1]) * (k - (b - h)) / (2 * h);
+                    }
+                    if (i + 1 < nr) {               // and out of it
+                        float b = start[i + 1] - 0.5f, h = step_half(len[i], len[i + 1]);
+                        if (k > b - h) v = val[i] + (val[i + 1] - val[i]) * (k - (b - h)) / (2 * h);
+                    }
+                    out[k][ch] = (uint8_t)(v + 0.5f);
+                }
         }
         for (int k = s; k < e; k++) out[k][3] = 255;
     }

@@ -81,8 +81,9 @@ drawing routines record what each frame draws into its framebuffer:
 - the backdrop blitter, the stage-video decoder, and the floor's textured,
   flat and shaded polygons. A shaded polygon's colours come from a ramp
   in which each 5-bit colour is repeated for a few shades, so the game's
-  floor shows bands; the HD floor puts each colour at the middle of its
-  run and goes smoothly from one to the next;
+  floor shows bands; the HD floor softens each step over half of the run
+  either side (`RAMP_SOFT` in `src/hd_gl.c`), so the bands go and the
+  floor's darker patches keep their shape;
 - the routines that soften the floor polygons' edges once they're drawn
   (Killer Instinct, profile `edges`), blending the pixels along each edge
   with their neighbours: the HD floor's edges are straight at full
