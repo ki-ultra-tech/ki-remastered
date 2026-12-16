@@ -207,6 +207,16 @@ bool clouds_watch(cloud_watch_fn fn);
 typedef void (*darken_watch_fn)(int buffer, int x0, int y0, int x1, int y1);
 bool darkens_watch(darken_watch_fn fn);
 
+// A colour taken from every pixel of the framebuffer (profile fbsub), each
+// channel as far as 0, before it is: sub, BGR555.
+typedef void (*fbsub_watch_fn)(int buffer, uint16_t sub);
+bool fbsubs_watch(fbsub_watch_fn fn);
+
+// A saved picture (320x240) copied over the whole framebuffer (profile
+// fbcopy), before it is.
+typedef void (*fbcopy_watch_fn)(int buffer, const uint16_t *px);
+bool fbcopies_watch(fbcopy_watch_fn fn);
+
 // Call fn at every call of the blitter, before it draws. False if the
 // profile doesn't know the blitter. Watchers only read.
 bool sprites_watch(sprite_watch_fn fn);

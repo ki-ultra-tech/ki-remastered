@@ -236,6 +236,16 @@ typedef struct {
     // bios' clouds): its address and the instruction 16 bytes in, and the
     // picture.
     uint32_t piccheck, piccheck_op, piccheck_src;
+    // A routine that takes a colour from every pixel of the framebuffer,
+    // each channel as far as 0 (KI1's danger flash): its address, the
+    // instruction 16 bytes in, the mask of the channels it takes from
+    // (16 bits) and the byte whose bit 0 says which framebuffer.
+    uint32_t fbsub, fbsub_op, fbsub_mask, fbsub_flip;
+    // A routine that copies a saved picture over the whole framebuffer
+    // (KI1's Game over, Continue and Winner screens: the fight's last frame,
+    // darker, under their text): its address, the instruction 16 bytes in,
+    // the picture and where the framebuffer's address is.
+    uint32_t fbcopy, fbcopy_op, fbcopy_src, fbcopy_fb;
     // a stage drawn in layers (sprites.c): a sky, a scrolling picture of
     // walls with a rim the sky shows over; KI1's canyon and the like
     uint32_t layers, layers_op, layers_sky, layers_ret, layers_vars[2];

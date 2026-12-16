@@ -1117,6 +1117,57 @@ bool darkens_watch(darken_watch_fn fn)
     return ndk > 1 || hook_add(game.darken, on_darken, NULL);
 }
 
+/* A colour taken from the whole framebuffer (profile fbsub): (a3 & 255) / 4
+   in each channel, kept to the channels in the mask at fbsub_mask, taken
+   from each pixel 4 at a time, each channel as far as 0; the framebuffer is
+   bit 0 of the byte at fbsub_flip. */
+static fbsub_watch_fn fs_watchers[MAX_WATCH];
+static int nfs;
+
+static void on_fbsub(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op;
+    uint16_t mask;
+    uint8_t flip;
+    if (!hook_peek(game.fbsub + 16, &op, 4) || op != game.fbsub_op || !hook_peek(game.fbsub_mask, &mask, 2) ||
+        !hook_peek(game.fbsub_flip, &flip, 1)) return;
+    uint32_t k = ((uint32_t)c->r[7] & 0xff) >> 2;
+    uint16_t sub = (uint16_t)((k | k << 5 | k << 10) & mask);
+    if (!sub || (sub & 0x8000)) return;     // nothing, or not three colours
+    for (int i = 0; i < nfs; i++) fs_watchers[i](flip & 1, sub);
+}
+
+bool fbsubs_watch(fbsub_watch_fn fn)
+{
+    if (!game.fbsub || nfs == MAX_WATCH) return false;
+    fs_watchers[nfs++] = fn;
+    return nfs > 1 || hook_add(game.fbsub, on_fbsub, NULL);
+}
+
+/* A saved picture copied over the whole framebuffer (profile fbcopy), the
+   framebuffer at *fbcopy_fb. */
+static fbcopy_watch_fn fc_watchers[MAX_WATCH];
+static int nfc;
+
+static void on_fbcopy(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)c; (void)user;
+    uint32_t op, fb;
+    static uint16_t px[320 * 240];
+    if (!hook_peek(game.fbcopy + 16, &op, 4) || op != game.fbcopy_op || !hook_peek(game.fbcopy_fb, &fb, 4)) return;
+    fb &= 0x1fffffff;
+    if ((fb != 0x30000 && fb != 0x58000) || !hook_peek(game.fbcopy_src, px, sizeof px)) return;
+    for (int i = 0; i < nfc; i++) fc_watchers[i](fb == 0x58000, px);
+}
+
+bool fbcopies_watch(fbcopy_watch_fn fn)
+{
+    if (!game.fbcopy || nfc == MAX_WATCH) return false;
+    fc_watchers[nfc++] = fn;
+    return nfc > 1 || hook_add(game.fbcopy, on_fbcopy, NULL);
+}
+
 /* A small picture (profile portrait), drawn at the routine's entry with a0 =
    which one in portrait_tab, a2 and a3 = where (its top left), and a1 = 0
    to put it half over what is there (the portraits not picked), else

@@ -582,6 +582,106 @@ static void on_darken(int buffer, int x0, int y0, int x1, int y1)
     l->n++;
 }
 
+// Each colour of a pixel less sub's, as far as 0.
+static uint16_t sub555(uint16_t a, uint16_t sub)
+{
+    uint16_t v = 0;
+    for (int c = 0; c < 15; c += 5) {
+        int d = (a >> c & 31) - (sub >> c & 31);
+        if (d > 0) v |= (uint16_t)(d << c);
+    }
+    return v;
+}
+
+/* A colour taken from the whole picture (sprites.h, fbsub: the danger
+   flash): the layers drawn so far are drawn with it taken from them, and
+   their pixels are what it leaves. What was drawn over them before it no
+   longer looks as it was drawn, and shows as the game has it. */
+static void on_fbsub(int buffer, uint16_t sub)
+{
+    list_t *l = begin(buffer);
+    take_after(l, buffer);
+    for (int i = 0; i < l->nb; i++)
+        for (int c = 0; c < 3; c++) {
+            int v = l->b[i].sub[c] + (sub >> 5 * c & 31);
+            l->b[i].sub[c] = (uint8_t)(v > 31 ? 31 : v);
+        }
+    for (int p = 0; p < 320 * 240; p++)
+        if (l->bd_layer[p]) l->bd[p] = sub555(l->bd[p], sub);
+}
+
+/* The fight's last frame, darker, copied over the whole picture every frame
+   (sprites.h, fbcopy: Game over, Continue, Winner), with text drawn over it:
+   a layer of its own, the HD frame shown last made as much darker, if the
+   copy is the last frame shown that wasn't frozen (last_pic, the last_seq'th)
+   made darker. Its hash is that number: the HD frame must be that one. */
+static uint16_t last_pic[320 * 240];
+static bool last_has;
+static uint64_t last_seq;
+static struct { uint64_t hash, seq; float darker; } frozen;
+
+// How much darker px is than last (0-1), if each colour of all but a few
+// pixels is that much darker, within a step; else 0.
+static float darker_than(const uint16_t *px, const uint16_t *last)
+{
+    double sp = 0, sl = 0;
+    for (int p = 0; p < 320 * 240; p++)
+        for (int c = 0; c < 15; c += 5) { sp += px[p] >> c & 31; sl += last[p] >> c & 31; }
+    if (sl < 320 * 240 || sp >= sl * 0.95) return 0;    // a black picture, or not darker
+    double f = sp / sl;
+    int near = 0;
+    for (int p = 0; p < 320 * 240; p++) {
+        bool ok = true;
+        for (int c = 0; c < 15 && ok; c += 5) ok = fabs((px[p] >> c & 31) - f * (last[p] >> c & 31)) <= 1.0;
+        near += ok;
+    }
+    return near >= 320 * 240 * 9 / 10 ? (float)(1 - f) : 0;
+}
+
+// The list as a frozen frame px, the seq'th picture made darker: nothing
+// drawn into it before shows now.
+static void set_frozen(list_t *l, const uint16_t *px, float darker, uint64_t seq)
+{
+    l->n = 0; l->used = 0; l->full = false;
+    memset(l->added, 0, 320 * 240);
+    hd_backdrop_t *b = &l->b[0];
+    memset(b, 0, sizeof *b);
+    l->nb = b->layer = 1;
+    b->kind = HD_FROZEN;
+    b->hash = seq;
+    b->darker = darker;
+    b->width = 320; b->rows = 240; b->x1 = 320; b->y1 = 240;
+    b->screen[0] = b->screen[1] = 0.5f; b->screen[2] = b->screen[3] = 1;
+    for (int p = 0; p < 320 * 240; p++) {
+        l->bd[p] = px[p];
+        l->bd_layer[p] = 1;
+        l->bd_src[2 * p] = (int16_t)(2 * (p % 320));
+        l->bd_src[2 * p + 1] = (int16_t)(p / 320);
+    }
+}
+
+static void on_fbcopy(int buffer, const uint16_t *px)
+{
+    uint64_t h = sprite_hash(px, 320 * 240 * 2);
+    if (h != frozen.hash) {
+        frozen.hash = h;
+        frozen.darker = last_has ? darker_than(px, last_pic) : 0;
+        frozen.seq = last_seq;
+    }
+    if (frozen.darker > 0) set_frozen(begin(buffer), px, frozen.darker, frozen.seq);
+}
+
+// The buffer shown again with nothing new drawn into it, but changed: the
+// game darkens the last frame where it is before it copies it each frame.
+static void frozen_in_place(int b)
+{
+    const uint16_t *px = buffer_pixels(b);
+    float darker;
+    if (!game.fbcopy || !last_has || hd_frozen() || !memcmp(px, last_pic, sizeof last_pic) ||
+        (darker = darker_than(px, last_pic)) <= 0) return;
+    set_frozen(&shown, px, darker, last_seq);
+}
+
 // A layer of its own for an inset of a backdrop (its billboards, sprites.h):
 // its picture, or (live) the HD picture made smaller. 0: no room.
 static int inset_layer(list_t *l, const backdrop_inset_t *in)
@@ -962,7 +1062,7 @@ void hd_vblank(int b)
             put_stills(&shown, b);
             put_kept(b);
             shown_buffer = b;
-        }
+        } else frozen_in_place(b);
         return;
     }
     take_after(l, b);
@@ -987,6 +1087,23 @@ void hd_vblank(int b)
     }
     shown_buffer = b;
     l->presented = true;
+    if (!hd_frozen()) {                             // what a frozen frame may be made from
+        memcpy(last_pic, buffer_pixels(b), sizeof last_pic);
+        last_has = true;
+        last_seq++;
+    }
+}
+
+uint64_t hd_keep_seq(void)
+{
+    return last_has && !hd_frozen() && !memcmp(video_base(), last_pic, sizeof last_pic) ? last_seq : 0;
+}
+
+bool hd_frozen(void)
+{
+    for (int i = 0; on && i < shown.nb; i++)
+        if (shown.b[i].kind == HD_FROZEN) return true;
+    return false;
 }
 
 bool hd_init(const char *pack_dir)
@@ -1018,6 +1135,8 @@ bool hd_init(const char *pack_dir)
     if (on) darkens_watch(on_darken);
     if (on) portraits_watch(on_portrait);
     if (on) clouds_watch(on_cloud);
+    if (on) fbsubs_watch(on_fbsub);
+    if (on) fbcopies_watch(on_fbcopy);
     if (on && *pack) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }

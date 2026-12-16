@@ -66,6 +66,10 @@ Keep in mind how the game shows it:
   583,90, 58x39, in 960x320 pixels), and the clouds drifting over the
   night and sunset rooftops (one picture for both, so new cloud art
   changes both).
+- When a fighter is in danger, Killer Instinct flashes the stage red by
+  taking green and blue from every pixel drawn before the fighters. The
+  same is taken from the art, so a blue sky flashes purple rather than
+  red.
 
 ## How it works
 
@@ -93,7 +97,18 @@ drawing routines record what each frame draws into its framebuffer:
 - the routine that adds the clouds drifting over the night rooftop to the
   picture, colour by colour (profile `clouds`): drawn added over the HD
   sky from the cloud picture's art. Until that art is in the pack, the
-  pixels a cloud changed are drawn as before.
+  pixels a cloud changed are drawn as before;
+- Killer Instinct's danger flash, the routine that takes the same amount
+  of each colour from the whole picture every frame while a fighter is in
+  danger (profile `fbsub`): it is taken from the art of everything drawn
+  so far (backdrops, floor, clouds), so the stage flashes in HD. The
+  fighters are drawn after it, and don't flash, as in the game;
+- the routine that copies a saved picture over the whole framebuffer on
+  Killer Instinct's Game over, Continue and Winner screens (profile
+  `fbcopy`): the fight's last frame, darker, under their text. The HD
+  picture of that frame is kept from when it was shown and drawn as much
+  darker as the game's copy is (`HD_FROZEN`), with the text over it as
+  usual.
 
 When the picture is taken at vblank, the list for the buffer shown goes
 with it. At presentation, each item that has art is taken out of the
@@ -153,7 +168,8 @@ game's palette like the pack's, so a fade still shows.
 - Killer Instinct: the logo flying in after the first demo fight is drawn
   by the game's own 3D renderer and stays as before. On the lava stage,
   the haze behind the bridge and shadows over the bridge's planks stay as
-  before. So do the health bars.
+  before. So do the health bars, the castle roof's lightning flash, and
+  part of the victory movie's last frame before the Winner screen.
 - Killer Instinct 2: the biographies' text, the high-score names and fades
   between screens are drawn as before. Its attract-mode pictures need a
   long upscaling run (about 2,500).
@@ -177,5 +193,9 @@ game's palette like the pack's, so a fade still shows.
   screen during the fly-in before the round (from about frame 2576 to
   2660); clouds cross the sky in the fight. With their art in the pack,
   `KI2_HD_NATIVE` shows none of the sky at the game's resolution.
+- Killer Instinct's danger flash: `KI2_POKE=2800:8bc8f:1,2800:8bc55:0`
+  puts player 1 in danger in a fight that has started by frame 2800 (1.5d).
+  Losing a one-player fight that way also brings up Game over and
+  Continue; winning one, the Winner screen.
 - Packs, extracted sprites and HD screenshots are the games' art: never
   commit them.

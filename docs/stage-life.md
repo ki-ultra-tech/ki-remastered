@@ -21,7 +21,10 @@ Menu → Graphics → **Stage life**:
 It is kept in `ki1.ini` / `ki2.ini`, and can be given for one session on
 the command line, e.g. `--set video.stage_life=strong`. It shows only in a
 fight, fading in as it starts and out as it ends: not in the intros, the
-attract mode, the character select or the VS screen.
+attract mode, the character select or the VS screen. With HD art, it
+isn't drawn again over the fight's last frame that Killer Instinct keeps
+under its Game over, Continue and Winner screens: that picture has it
+already.
 
 What each stage gets:
 
