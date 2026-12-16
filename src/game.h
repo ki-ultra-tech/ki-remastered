@@ -109,9 +109,9 @@ typedef struct {
     uint32_t combo_display, combo_hits, combo_quiet, combo_ultra, sound_mute[2];
     int combo_call_at;
     uint16_t combo_sounds[12];
-    // The sound board's number for the announcer's "Danger", called a
-    // moment after a fighter's last bar runs out (not the first); the
-    // pack's Show no mercy replaces it. 0: not known.
+    // The sound board's number for the announcer's "Danger", called as a
+    // fighter's last bar runs out (not the first) and they are left in
+    // danger; the pack's Show no mercy replaces it. 0: not known.
     uint16_t danger_sound;
     // How loud the game's own line for each of those calls, and for Danger
     // (the last), is at the factory

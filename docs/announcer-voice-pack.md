@@ -9,7 +9,7 @@ can also replace every line, or follow the 2013 game's names all the way
 (Triple, Quad, Solid ... Godlike). In UltraCombo the name on
 screen changes to match, in the game's own lettering. UltraCombo 2 shows
 combo names without saying them; with a pack, they are said. A pack can
-also say Show no mercy in place of the announcer's Danger, when a
+also say Show no mercy in place of UltraCombo's Danger, when a
 fighter is left dazed at the end of a fight. Off by default, and the
 emulation is the same with it on or off.
 
@@ -90,13 +90,14 @@ so Holy Shit is only for other combos.
 
 ## Show no mercy
 
-`show-no-mercy.wav` replaces the announcer's "Danger", which both games
-say a moment after a fighter's last bar runs out and they are left in
-danger, dazed, for the winner to finish (in UltraCombo, while the stage
-flashes red). The first bar running out has no Danger. It is used with
-any `announcer_names` and `announcer_lines`. Like Holy Shit, it isn't one
-of the 2013 game's lines: use any recording you have, and keep it to
-yourself. Leave the file out to hear the game's Danger.
+`show-no-mercy.wav` replaces the announcer's "Danger", which UltraCombo
+says as a fighter's last bar runs out and they are left in danger, dazed,
+for the winner to finish, as the stage starts to flash red. The first bar
+running out has no Danger. It is used with any `announcer_names` and
+`announcer_lines`. Like Holy Shit, it isn't one of the 2013 game's lines:
+use any recording you have, and keep it to yourself. Leave the file out
+to hear the game's Danger. UltraCombo 2's Danger hasn't been found yet,
+so there it isn't used.
 
 ## Names on screen
 
@@ -171,9 +172,11 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   combo display and hit count (`combo_display`, `combo_hits`,
   `combo_quiet`, `combo_ultra`, `sound_mute`), and how loud its own line
   for each call is (`announcer_loudness`), which each file is levelled to
-  as it loads. `danger_sound` is the board's number for Danger (the same
-  in both games), found by listing the calls in fights ended on the first
-  bar and on the last; it is replaced like a combo call. A version whose profile has no `combo_sounds` gets no pack
+  as it loads. `danger_sound` is the board's number for Danger, found by
+  listing the calls in fights ended on the first bar and on the last, and
+  in play; it is replaced like a combo call. Two calls are only made on
+  the last bar in UltraCombo: Danger, the frame before the danger flash
+  starts, and 1508, a few seconds later as the loser falls. A version whose profile has no `combo_sounds` gets no pack
   and no menu row.
 - Levelling (`level_clip()`): a file's loudness is measured as ITU-R
   BS.1770 measures it (K-weighted, in 400 ms blocks every 100 ms, gated at
@@ -239,9 +242,7 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   of names is known). In UltraCombo 2 the names stay the game's. Quad and
   Extreme can't be spelt (no Q or X).
 - During an Ultra the game's name is left alone.
-- Show no mercy is only said, never shown, and comes where the game says
-  Danger: in the fights tested, 1.3 (UltraCombo 2) to 1.9 seconds after the
-  hit that emptied the last bar.
+- Show no mercy is only said, never shown, and only in UltraCombo.
 - If a replaced call falls on a frame that run-ahead or a rollback runs
   again, from a state older than the last few checkpoints, the game's own
   line can be heard for that call.
@@ -274,11 +275,10 @@ each line, so each call can be told apart in a recording.
 - Show no mercy: empty a fighter's last bar and land a hit. In UltraCombo,
   from the start of a fight, `F:8bd8f:1,F:8bd55:4` leaves player 2 four
   points on the last bar (`8bc8f`, `8bc55` for player 1;
-  `F:8bc8f:1,F:8bc55:0` puts player 1 in danger at once); in UltraCombo 2,
-  `F:7fc23f:1,F:7fc205:4`. The game's Danger (board number 1508, about 110
-  frames after the hit in UltraCombo, 75 in UltraCombo 2) should be
-  replaced by the line, and neither heard when only the first bar empties
-  (`F:8bd55:4`, `F:7fc205:4`).
+  `F:8bc8f:1,F:8bc55:0` puts player 1 in danger at once). The game's Danger
+  (board number 158e, about 17 frames after the hit) should be replaced by
+  the line, and neither heard when only the first bar empties
+  (`F:8bd55:4`). `KI2_LOG_SOUND=1` lists every word sent to the board.
 - Names on screen: a headless run with `KI2_HD=PACK KI2_HD_SHOT=F,...`
   writes those frames in HD (`hd_<F>.png`) and at the game's resolution
   (`frame_<F>.ppm`); without a pack, `--headless F` writes the last frame

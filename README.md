@@ -379,8 +379,8 @@ in `gamecontrollerdb.txt` beside the program.
 - **Combo announcer**: Original, or a voice pack of your own WAV files that
   adds the 2013 game's names for long combos (Insane, Beastly, Crazy,
   Godlike) and Holy Shit from 50 hits to the game's own lines, or replaces
-  them, and can say Show no mercy in place of Danger when a fighter is left
-  dazed: see
+  them, and in UltraCombo can say Show no mercy in place of Danger when a
+  fighter is left dazed: see
   [docs/announcer-voice-pack.md](docs/announcer-voice-pack.md).
 - Volume, mute or pause in the background, auto-coin (UltraCombo 2),
   run-ahead and rewind.

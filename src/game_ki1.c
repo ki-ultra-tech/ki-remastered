@@ -127,8 +127,11 @@ const game_t game_ki1 = {
     .combo_display = 0x87b60, .combo_hits = 0x87b39, .combo_quiet = 0x88524, .combo_ultra = 0x89f12,
     .sound_mute = { 0x8f5e2, 0x86244 }, .combo_call_at = 136,
     .combo_sounds = { 0x14d6, 0x14d9, 0x14da, 0x14e0, 0x14dc, 0x14e6, 0x14e4, 0x14dd, 0x14e2, 0x14e8, 0x14ea, 0x14ee },
-    .announcer_loudness = { -34.3, -33.2, -34.1, -32.1, -34.4, -32.9, -32.8, -31.5, -32.2, -32.4, -31.5, -33.1, -31.1 },
-    .danger_sound = 0x1508,         // called only with a fighter in danger, in both games (v1.5d)
+    .announcer_loudness = { -34.3, -33.2, -34.1, -32.1, -34.4, -32.9, -32.8, -31.5, -32.2, -32.4, -31.5, -33.1, -36.4 },
+    // Danger: called only on the last bar, the frame before the danger flash
+    // starts; heard in play as the bar ran out (1508, a few seconds later
+    // as the loser falls, isn't it) (v1.5d)
+    .danger_sound = 0x158e,
     // the names' pictures, found by following the draw of KILLER at 12 hits
     // back from the blitter (v1.5d): the bank holds ULTRA, BREAKER! and
     // more after them

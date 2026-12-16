@@ -56,8 +56,7 @@ const game_t game_ki2 = {
     // Ultra and combo breaker (its table of them has no sound for the rest)
     .combo_display = 0x7f7070, .combo_hits = 0x7f7049, .combo_quiet = 0x7f7a3c, .combo_ultra = 0x7f982a,
     .sound_mute = { 0x7ff3d4, 0x7f5710 }, .combo_call_at = 136,
-    .combo_sounds = { [10] = 0x14ea, [11] = 0x14ee }, .danger_sound = 0x1508,
-    .announcer_loudness = { [10] = -29.8, [11] = -30.3, [12] = -29.8 },
+    .combo_sounds = { [10] = 0x14ea, [11] = 0x14ee }, .announcer_loudness = { [10] = -29.8, [11] = -30.3 },
     .vars = 0x7f0000, .vars_len = 0x10000,
     // found by recording which code wrote each pixel of a fight frame (v1.4)
     .blit = 0x88017bc8, .blit_op = 0x0003cc02, .blit_palette = 0x90000,
