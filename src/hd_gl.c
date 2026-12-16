@@ -1,5 +1,6 @@
 // HD sprites and backdrops, the OpenGL side: loading the art and drawing it (see hd.h).
 #include "hd.h"
+#include "game.h"
 #include "gl_funcs.h"
 #include "mem.h"
 #include "png.h"
@@ -48,6 +49,12 @@ static GLuint tex_screen;
 static int screen_w, screen_h;
 static bool screen_hd, screen_used;
 static uint64_t screen_at;
+// The last HD frame drawn that wasn't frozen, for a frozen one (HD_FROZEN),
+// kept where the game may freeze the picture: its size, and which picture it
+// is (hd_keep_seq); keep: this frame's, to take.
+static GLuint tex_last;
+static int last_w, last_h;
+static uint64_t last_seq, keep;
 static bool aniso;
 static uint8_t cover[320 * 240], bd_mask[320 * 240], bd_dark[320 * 240];
 static hd_item_t items[MAX_ITEMS];
@@ -253,9 +260,12 @@ static const char *fs_hd =
 // half pixels), and within it as far across as this point is.
 // Shadows darken every layer, by as much as the nearest pixels say: the
 // shape smoothed (a cubic B-spline, four filtered reads), then given an
-// edge again, about half a pixel wide.
+// edge again, about half a pixel wide; before that, the colour the game
+// took from the whole picture after drawing it (sub: the danger flash).
 #define DARK \
     "uniform sampler2D dark;\n" \
+    "uniform vec3 sub;\n" \
+    "vec3 less(vec3 c) { return max(c - sub, 0.0); }\n" \
     "float dk(vec2 p) { return texture2D(dark, p / vec2(320.0, 240.0)).r; }\n" \
     "vec4 bw(float v) {\n" \
     "    vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v, s = n * n * n;\n" \
@@ -285,24 +295,26 @@ static const char *fs_bd =
     "    if (abs(texture2D(mask, at).r * 255.0 - layer) > 0.5) discard;\n"
     "    vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
     "    vec2 from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
-    "    gl_FragColor = vec4(shadowed(texture2D(art, from / size).rgb), 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(less(texture2D(art, from / size).rgb)), 1.0);\n"
     "}\n";
 
 // A picture added to what is under it (blended by adding), where an HD layer
 // shows (one drawn before it, below: a cloud isn't over what the game drew
 // after it): elsewhere the picture has it already. Only on the picture (a
-// cloud may hang over its edges).
+// cloud may hang over its edges). A colour taken from the picture after it
+// (sub) is taken from it too, as near as adding allows.
 static const char *fs_add =
     "#version 120\n"
     "uniform sampler2D art, mask;\n"
     "uniform vec4 rect;\n"
+    "uniform vec3 sub;\n"
     "uniform float below;\n"
     "varying vec2 tc, pic;\n"
     "void main() {\n"
     "    if (any(lessThan(pic, vec2(0.0))) || any(greaterThanEqual(pic, vec2(320.0, 240.0)))) discard;\n"
     "    float m = texture2D(mask, (floor(pic) + 0.5) / vec2(320.0, 240.0)).r * 255.0;\n"
     "    if (m < 0.5 || m > below - 0.5) discard;\n"
-    "    gl_FragColor = vec4(texture2D(art, (pic - rect.xy) / rect.zw).rgb, 1.0);\n"
+    "    gl_FragColor = vec4(max(texture2D(art, (pic - rect.xy) / rect.zw).rgb - sub, 0.0), 1.0);\n"
     "}\n";
 
 // A letter of text: its art is grey, how much of its colour each pixel has
@@ -364,7 +376,7 @@ static const char *fs_floor =
     "void main() {\n"
     "    if (hidden()) discard;\n"
     "    vec2 uv = mix(row(r0, pic.x - 0.5), row(r1, pic.x - 0.5), t);\n"
-    "    gl_FragColor = vec4(shadowed(texture2D(art, uv / size).rgb), 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(less(texture2D(art, uv / size).rgb)), 1.0);\n"
     "}\n";
 
 // Or its colour.
@@ -374,7 +386,7 @@ static const char *fs_flat =
     FLOOR_COMMON
     "void main() {\n"
     "    if (hidden()) discard;\n"
-    "    gl_FragColor = vec4(shadowed(colour), 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(less(colour)), 1.0);\n"
     "}\n";
 
 // Or shaded: the colour of its shade there, from between the two nearest
@@ -388,16 +400,18 @@ static const char *fs_shade =
     "void main() {\n"
     "    if (hidden()) discard;\n"
     "    float s = clamp(plane.x + plane.y * pic.x + plane.z * pic.y, 0.5, rampn - 0.5);\n"
-    "    gl_FragColor = vec4(shadowed(texture2D(ramp, vec2(s / 256.0, ramprow)).rgb), 1.0);\n"
+    "    gl_FragColor = vec4(shadowed(less(texture2D(ramp, vec2(s / 256.0, ramprow)).rgb)), 1.0);\n"
     "}\n";
 
 // A billboard showing the fight: the picture last drawn, made smaller as
 // the game does, each pixel the mean of what it covers (3 x 3 filtered
-// reads, as far apart as a pixel here covers there).
+// reads, as far apart as a pixel here covers there). Or a frozen frame: the
+// HD frame kept, the same size, darker.
 static const char *fs_screen =
     "#version 120\n"
     "uniform sampler2D art, mask, src;\n"
-    "uniform float layer, flip;\n"
+    "uniform float layer, flip, darker;\n"
+    "uniform vec3 sub;\n"
     "uniform vec4 screen;\n"
     "varying vec2 tc, pic;\n"
     "void main() {\n"
@@ -412,7 +426,7 @@ static const char *fs_screen =
     "            vec2 q = (g + vec2(i, j) * d) / vec2(320.0, 240.0);\n"
     "            c += texture2D(art, vec2(q.x, mix(q.y, 1.0 - q.y, flip))).rgb;\n"
     "        }\n"
-    "    gl_FragColor = vec4(c / 9.0, 1.0);\n"
+    "    gl_FragColor = vec4(max(c / 9.0 - sub, 0.0) * (1.0 - darker), 1.0);\n"
     "}\n";
 
 static const char *vs_copy =
@@ -529,6 +543,7 @@ bool hd_gl_init(void)
     tex_pic = texture(GL_NEAREST);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 320, 240, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
     tex_screen = texture(GL_LINEAR);
+    tex_last = texture(GL_LINEAR);
     arts = calloc(SLOTS, sizeof *arts);
     mu = SDL_CreateMutex();
     cv = SDL_CreateCond();
@@ -621,12 +636,15 @@ bool hd_gl_prepare(uint32_t *picture)
     bool floors = false;
     screen_used = false;
     for (int i = 0; i < nbd; i++) {
+        // a frozen frame: from the HD frame of the picture it was made from
         bd_ready[i] = bds[i].kind == HD_FLAT || bds[i].kind == HD_SHADE ||
-                      (bds[i].kind == HD_SCREEN ? screen_used || (screen_used = screen_ready()) :
+                      (bds[i].kind == HD_FROZEN ? last_w && last_seq == bds[i].hash :
+                       bds[i].kind == HD_SCREEN ? screen_used || (screen_used = screen_ready()) :
                        ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR));
         nready += bd_ready[i];
         floors |= bd_ready[i] && is_floor(bds[i].kind);
     }
+    keep = game.fbcopy && nready ? hd_keep_seq() : 0;
     if (!wait_load) {               // the next frames of a movie, ahead (after this
                                     // frame's, which come first)
         uint64_t next[48];
@@ -690,16 +708,20 @@ bool hd_gl_prepare(uint32_t *picture)
 }
 
 // A billboard showing the fight.
+// A billboard showing the fight, or a frozen frame.
 static void draw_screen(const hd_backdrop_t *b)
 {
+    bool fz = b->kind == HD_FROZEN;
     p_glUseProgram(prog_screen);
     p_glUniform1f(p_glGetUniformLocation(prog_screen, "layer"), (GLfloat)b->layer);
-    p_glUniform1f(p_glGetUniformLocation(prog_screen, "flip"), screen_hd ? 1.0f : 0.0f);
+    p_glUniform1f(p_glGetUniformLocation(prog_screen, "flip"), fz || screen_hd ? 1.0f : 0.0f);
+    p_glUniform1f(p_glGetUniformLocation(prog_screen, "darker"), b->darker);
+    p_glUniform3f(p_glGetUniformLocation(prog_screen, "sub"), b->sub[0] / 31.0f, b->sub[1] / 31.0f, b->sub[2] / 31.0f);
     p_glUniform4f(p_glGetUniformLocation(prog_screen, "screen"), b->screen[0], b->screen[1], b->screen[2], b->screen[3]);
     p_glActiveTexture(GL_TEXTURE1);
     p_glBindTexture(GL_TEXTURE_2D, tex_src);
     p_glActiveTexture(GL_TEXTURE0);
-    p_glBindTexture(GL_TEXTURE_2D, tex_screen);
+    p_glBindTexture(GL_TEXTURE_2D, fz ? tex_last : tex_screen);
     const GLfloat pos[8] = { (GLfloat)b->x0, (GLfloat)b->y1, (GLfloat)b->x1, (GLfloat)b->y1, (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->x1, (GLfloat)b->y0 };
     p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -708,10 +730,11 @@ static void draw_screen(const hd_backdrop_t *b)
 static void draw_layer(int i, bool edges)
 {
     const hd_backdrop_t *b = &bds[i];
-    if (b->kind == HD_SCREEN) { draw_screen(b); return; }
+    if (b->kind == HD_SCREEN || b->kind == HD_FROZEN) { draw_screen(b); return; }
     GLuint pr = b->kind == HD_FLOOR ? prog_floor : b->kind == HD_FLAT ? prog_flat : b->kind == HD_SHADE ? prog_shade : prog_bd;
     p_glUseProgram(pr);
     p_glUniform1f(p_glGetUniformLocation(pr, "layer"), (GLfloat)b->layer);
+    p_glUniform3f(p_glGetUniformLocation(pr, "sub"), b->sub[0] / 31.0f, b->sub[1] / 31.0f, b->sub[2] / 31.0f);
     p_glActiveTexture(GL_TEXTURE1);
     p_glBindTexture(GL_TEXTURE_2D, b->kind == HD_PICTURE ? tex_src : tex_rows);
     if (b->kind == HD_SHADE) {
@@ -751,6 +774,7 @@ static void draw_added(const hd_backdrop_t *b)
     p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
     p_glUniform4f(p_glGetUniformLocation(prog_add, "rect"), (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->width, (GLfloat)b->rows);
     p_glUniform1f(p_glGetUniformLocation(prog_add, "below"), b->before ? (GLfloat)b->layer : 256.0f);
+    p_glUniform3f(p_glGetUniformLocation(prog_add, "sub"), b->sub[0] / 31.0f, b->sub[1] / 31.0f, b->sub[2] / 31.0f);
     const GLfloat pos[8] = { (GLfloat)b->x0, (GLfloat)b->y1, (GLfloat)b->x1, (GLfloat)b->y1, (GLfloat)b->x0, (GLfloat)b->y0, (GLfloat)b->x1, (GLfloat)b->y0 };
     p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -864,10 +888,20 @@ void hd_gl_draw(void)
 
 bool hd_gl_capture(void)
 {
-    if (!ready_gl || !screen_used) return false;
+    if (!ready_gl) return false;
     GLint vp[4];
     p_glGetIntegerv(GL_VIEWPORT, vp);
     p_glActiveTexture(GL_TEXTURE0);
+    if (keep) {                     // what the game may freeze next
+        p_glBindTexture(GL_TEXTURE_2D, tex_last);
+        if (last_w != vp[2] || last_h != vp[3]) {
+            p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, vp[2], vp[3], 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            last_w = vp[2]; last_h = vp[3];
+        }
+        p_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+        last_seq = keep;
+    }
+    if (!screen_used) return false;
     p_glBindTexture(GL_TEXTURE_2D, tex_screen);
     if (screen_w != vp[2] || screen_h != vp[3]) {
         p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, vp[2], vp[3], 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);

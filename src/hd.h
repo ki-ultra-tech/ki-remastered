@@ -48,8 +48,11 @@ typedef struct {
 // where any of them shows. Or the HD picture itself, made smaller
 // (HD_SCREEN: a billboard showing the fight, sprites.h's live insets): the
 // last frame drawn, round screen[0] + x * screen[2], screen[1] + y *
-// screen[3] for the middle of its pixel (x, y).
-enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE, HD_ADD, HD_SCREEN };
+// screen[3] for the middle of its pixel (x, y). Or the HD frame shown
+// before the game froze the picture (HD_FROZEN: it copies that frame,
+// darker, over the whole screen each frame and draws text over it), darker
+// by darker.
+enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE, HD_ADD, HD_SCREEN, HD_FROZEN };
 typedef struct {
     uint64_t hash;              // the art (0 for HD_FLAT)
     int width, rows;
@@ -68,6 +71,8 @@ typedef struct {
     const uint16_t *ramp_at;
     float screen[4];
     bool before;                // HD_ADD: only over the layers drawn before it (a cloud)
+    uint8_t sub[3];             // taken from each colour (0-31) after it was drawn (the danger flash)
+    float darker;               // HD_FROZEN: 1 - how bright it is
 } hd_backdrop_t;
 
 // Start watching, with the art in pack_dir. False if the game's blitter
@@ -76,6 +81,11 @@ typedef struct {
 bool hd_init(const char *pack_dir);
 bool hd_enabled(void);          // drawing art from a pack
 bool hd_watching(void);         // the draws are watched (with or without art)
+bool hd_frozen(void);           // the picture shown is a frozen frame (HD_FROZEN)
+// The picture shown is one a frozen frame may be made from, as it was
+// drawn (not changed since: the game may darken it where it is first):
+// its number, which a frozen frame's hash names; else 0.
+uint64_t hd_keep_seq(void);
 const char *hd_pack_dir(void);
 void hd_vblank(int buffer);     // mem.c: the picture of this buffer was taken
 
@@ -147,7 +157,8 @@ void hd_gl_draw(void);          // into the current viewport, which shows the 32
 void hd_gl_draw_layers(void);
 void hd_gl_draw_sprites(void);
 // After the frame is drawn, with its viewport still set: keep it for the
-// billboards that show the fight (HD_SCREEN) next frame. True if this
+// billboards that show the fight (HD_SCREEN) next frame, and for a frozen
+// frame (HD_FROZEN) where the game may freeze one. True if this
 // frame's were drawn from the game's own picture (there was no HD frame
 // yet): drawing the frame again shows them in HD (screenshots).
 bool hd_gl_capture(void);

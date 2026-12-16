@@ -2,6 +2,7 @@
 // particles over the picture, each layer moving with the camera as far as
 // its depth says; heat shimmer and lightning where a stage has them.
 #include "life.h"
+#include "hd.h"
 #include "life_frame.h"
 #include "config.h"
 #include "fx.h"
@@ -247,7 +248,8 @@ static bool init_gl(void)
 
 bool life_gl_prepare(void)
 {
-    if (!life_wanted() || !init_gl() || !life_prepare(&fr)) return false;
+    // a frozen frame (Game over, Continue) has its weather in it already
+    if (!life_wanted() || hd_frozen() || !init_gl() || !life_prepare(&fr)) return false;
     float g = fx_gl_frame()->ground;
     g = g < 190 ? 190 : g > 228 ? 228 : g;
     ground += (g - ground) * 0.1f;

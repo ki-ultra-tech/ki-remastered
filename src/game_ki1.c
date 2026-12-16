@@ -162,6 +162,10 @@ const game_t game_ki1 = {
     // found by recording which code wrote each pixel of the select screen (v1.5d)
     .portrait = 0x880250f4, .portrait_op = 0xafa4000c, .portrait_tab = 0x885a0000, .portrait_fb = 0x88040dc8,
     .piccheck = 0x88029f84, .piccheck_op = 0x8f7bf5d4, .piccheck_src = 0x884a0000,
+    // found by comparing which routines run with a fighter in danger, and
+    // on the Game over screen (v1.5d)
+    .fbsub = 0x8800153c, .fbsub_op = 0x00eb3825, .fbsub_mask = 0x8808852a, .fbsub_flip = 0x88086200,
+    .fbcopy = 0x8802309c, .fbcopy_op = 0xdc860000, .fbcopy_src = 0x884a0000, .fbcopy_fb = 0x88040dc8,
     .layers = 0x8800c744, .layers_op = 0x00063a40, .layers_sky = 0x8800c6f4, .layers_ret = 0x8800c70c,
     .layers_vars = { 0x88034f3c, 0x88600004 },
     .darken = 0x880294d0, .darken_op = 0x000131c0, .shrink = 0x8802a218, .shrink_op = 0x00050c38,
