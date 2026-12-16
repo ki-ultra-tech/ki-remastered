@@ -579,6 +579,40 @@ static bool screen_ready(void)
     return true;
 }
 
+/* A shaded floor's ramp, smooth: the game's colours have 5 bits, so a
+   gentle ramp repeats each value for a few shades, then steps, and the
+   floor shows bands. Each run of a value is put at its middle shade, and
+   the shades between two middles go evenly from one value to the next.
+   A ramp ends where a colour jumps (the table goes on with other colours). */
+static void smooth_ramp(const uint16_t *c, int n, uint8_t (*out)[4])
+{
+    for (int s = 0, e; s < n; s = e) {
+        for (e = s + 1; e < n; e++) {
+            bool jump = false;
+            for (int ch = 0; ch < 3; ch++) jump |= abs((c[e] >> 5 * ch & 31) - (c[e - 1] >> 5 * ch & 31)) > 2;
+            if (jump) break;
+        }
+        for (int ch = 0; ch < 3; ch++) {
+            float mid[256], val[256];
+            int nr = 0;
+            for (int k = s, r; k < e; k = r) {
+                int v = c[k] >> 5 * ch & 31;
+                r = k + 1;
+                while (r < e && (c[r] >> 5 * ch & 31) == v) r++;
+                mid[nr] = (k + r - 1) * 0.5f;
+                val[nr++] = v * 255.0f / 31;
+            }
+            for (int k = s, j = 0; k < e; k++) {
+                while (j + 1 < nr && mid[j + 1] <= k) j++;
+                float v = k <= mid[0] ? val[0] : j + 1 == nr ? val[j] :
+                          val[j] + (val[j + 1] - val[j]) * (k - mid[j]) / (mid[j + 1] - mid[j]);
+                out[k][ch] = (uint8_t)(v + 0.5f);
+            }
+        }
+        for (int k = s; k < e; k++) out[k][3] = 255;
+    }
+}
+
 // The floor pieces' rows, 6 columns a layer: where each is in the texture,
 // and its edges. Rows a piece doesn't have take the nearest that it does,
 // for the mean between rows at its top and bottom.
@@ -610,11 +644,7 @@ static void upload_rows(void)
     bool any = false;
     for (int i = 0; i < nbd; i++) {
         if (!bd_ready[i] || bds[i].kind != HD_SHADE) continue;
-        for (int k = 0; k < bds[i].ramp_n; k++) {
-            uint16_t c = bds[i].ramp_at[k];
-            for (int ch = 0; ch < 3; ch++) ramps[i][k][ch] = (uint8_t)(((c >> 5 * ch & 31) * 255 + 15) / 31);
-            ramps[i][k][3] = 255;
-        }
+        smooth_ramp(bds[i].ramp_at, bds[i].ramp_n, ramps[i]);
         any = true;
     }
     if (any) {

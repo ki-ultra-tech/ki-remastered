@@ -385,6 +385,23 @@ static void cover_stills(int b, const still_t *by, int x0, int y0, int w, int ro
     }
 }
 
+/* A line along the floor's edges softened (sprites.h, edges_watch): what
+   changes in its rectangle before the next draw is its blending, which the
+   HD floor's straight edges don't need: the layers there still show. */
+static struct { bool has; int x0, y0, x1, y1; uint16_t px[320 * 240]; } soft[2];
+
+static void soften(list_t *l, int b)
+{
+    if (!soft[b].has) return;
+    soft[b].has = false;
+    const uint16_t *fb = buffer_pixels(b);
+    for (int y = soft[b].y0; y < soft[b].y1; y++)
+        for (int x = soft[b].x0; x < soft[b].x1; x++) {
+            int p = y * 320 + x;
+            if (fb[p] != soft[b].px[p] && l->bd_layer[p]) l->bd[p] = fb[p];
+        }
+}
+
 // The list of a framebuffer the game is drawing into: a new one if what it
 // had was shown.
 static list_t *begin(int b)
@@ -395,9 +412,21 @@ static list_t *begin(int b)
         l->presented = l->full = false;
         memset(l->bd_layer, 0, 320 * 240);
         memset(l->added, 0, 320 * 240);
+        soft[b].has = false;
         put_stills(l, b);
     }
+    soften(l, b);
     return l;
+}
+
+static void on_edge(int buffer, int x0, int y0, int x1, int y1)
+{
+    list_t *l = begin(buffer);
+    take_after(l, buffer);
+    const uint16_t *fb = buffer_pixels(buffer);
+    for (int y = y0; y < y1; y++) memcpy(&soft[buffer].px[y * 320 + x0], &fb[y * 320 + x0], 2 * (size_t)(x1 - x0));
+    soft[buffer].x0 = x0; soft[buffer].y0 = y0; soft[buffer].x1 = x1; soft[buffer].y1 = y1;
+    soft[buffer].has = true;
 }
 
 // Could the draw have written this pixel? Its shape, a little spread: what
@@ -1065,6 +1094,7 @@ void hd_vblank(int b)
         } else frozen_in_place(b);
         return;
     }
+    soften(l, b);
     take_after(l, b);
     drawn_over(l, b);
     shown.n = l->full ? 0 : l->n;
@@ -1137,6 +1167,7 @@ bool hd_init(const char *pack_dir)
     if (on) clouds_watch(on_cloud);
     if (on) fbsubs_watch(on_fbsub);
     if (on) fbcopies_watch(on_fbcopy);
+    if (on) edges_watch(on_edge);
     if (on && *pack) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }

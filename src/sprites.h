@@ -217,6 +217,12 @@ bool fbsubs_watch(fbsub_watch_fn fn);
 typedef void (*fbcopy_watch_fn)(int buffer, const uint16_t *px);
 bool fbcopies_watch(fbcopy_watch_fn fn);
 
+// A line along a polygon's edge that the game softens once the floor is
+// drawn (profile edges), blending each pixel with its neighbour: the
+// rectangle it may change.
+typedef void (*edge_watch_fn)(int buffer, int x0, int y0, int x1, int y1);
+bool edges_watch(edge_watch_fn fn);
+
 // Call fn at every call of the blitter, before it draws. False if the
 // profile doesn't know the blitter. Watchers only read.
 bool sprites_watch(sprite_watch_fn fn);

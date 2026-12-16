@@ -79,7 +79,15 @@ drawing routines record what each frame draws into its framebuffer:
 - the sprite blitter: every sprite, with its palette, position, scale and
   drawing mode;
 - the backdrop blitter, the stage-video decoder, and the floor's textured,
-  flat and shaded polygons;
+  flat and shaded polygons. A shaded polygon's colours come from a ramp
+  in which each 5-bit colour is repeated for a few shades, so the game's
+  floor shows bands; the HD floor puts each colour at the middle of its
+  run and goes smoothly from one to the next;
+- the routines that soften the floor polygons' edges once they're drawn
+  (Killer Instinct, profile `edges`), blending the pixels along each edge
+  with their neighbours: the HD floor's edges are straight at full
+  resolution, so the pixels they blended are drawn from the layers there,
+  not as the game left them;
 - the routines that draw whole pictures: movies, the title screen's
   run-length pictures, still screens, the high scores' background, the
   pictures added over movies (the Rare logo) and the bios' letters;
@@ -168,8 +176,9 @@ game's palette like the pack's, so a fade still shows.
 - Killer Instinct: the logo flying in after the first demo fight is drawn
   by the game's own 3D renderer and stays as before. On the lava stage,
   the haze behind the bridge and shadows over the bridge's planks stay as
-  before. So do the health bars, the castle roof's lightning flash, and
-  part of the victory movie's last frame before the Winner screen.
+  before. So do the health bars, the castle roof's lightning flash, the
+  castle's walls in the fly-in before each round there, and part of the
+  victory movie's last frame before the Winner screen.
 - Killer Instinct 2: the biographies' text, the high-score names and fades
   between screens are drawn as before. Its attract-mode pictures need a
   long upscaling run (about 2,500).
