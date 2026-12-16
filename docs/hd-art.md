@@ -121,8 +121,8 @@ drawing routines record what each frame draws into its framebuffer:
   walls, which the game draws over the sky column by column from each
   column's first pixel that isn't black: in HD both layers are drawn
   across the rim's rows and the walls' art keeps its own skyline (each
-  column of the art clear down to its first lit pixel), so the edge is the
-  art's, not the game's steps;
+  column of the art clear above its first pixel that isn't black, with a
+  soft edge), so the edge is the art's, not the game's steps;
 - Killer Instinct's danger flash, the routine that takes the same amount
   of each colour from the whole picture every frame while a fighter is in
   danger (profile `fbsub`): it is taken from the art of everything drawn

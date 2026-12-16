@@ -71,22 +71,27 @@ static art_t *slot(uint64_t hash)
     return &arts[i];
 }
 
-// The art and its palette from the pack; false if missing.
 /* A backdrop's alpha: clear in each column down to its first lit pixel,
    as a layered stage's rim leaves the sky there (fs_bd, keyed), and partly
    clear at the edge, so it falls between the art's pixels. Where the first
    lit pixel is is the middle of the columns' round it, so a dark crack
-   doesn't let a thin line of sky through. */
+   doesn't let a thin line of sky through. Rock in deep shadow is dark but
+   not black: a column is solid from a few pixels below its first one that
+   isn't black, even where nothing in it is lit. */
 static int lit(const uint8_t *p) { int m = p[0] > p[1] ? p[0] : p[1]; return p[2] > m ? p[2] : m; }
 
 static void key_columns(uint8_t *rgba, int w, int h)
 {
-    enum { R = 4 };
+    enum { R = 4, EDGE = 4 };
     int *top = malloc(sizeof *top * (size_t)w);
     if (!top) return;
     for (int x = 0; x < w; x++) {
-        int y = 0;
-        while (y < h && lit(rgba + 4 * ((size_t)y * w + x)) < 48) y++;
+        int y = 0, dark = h;
+        for (; y < h; y++) {
+            int m = lit(rgba + 4 * ((size_t)y * w + x));
+            if (m >= 16 && dark == h) dark = y;
+            if (m >= 48 || y >= dark + EDGE) break;
+        }
         top[x] = y;
     }
     for (int x = 0; x < w; x++) {
@@ -106,6 +111,7 @@ static void key_columns(uint8_t *rgba, int w, int h)
     free(top);
 }
 
+// The art and its palette from the pack; false if missing.
 static bool load(uint64_t hash, bool backdrop, uint8_t **rgba, uint16_t **ref, int *w, int *h)
 {
     // a combo's name: made from its pixels (words.h)
