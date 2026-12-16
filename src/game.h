@@ -109,11 +109,13 @@ typedef struct {
     uint32_t combo_display, combo_hits, combo_quiet, combo_ultra, sound_mute[2];
     int combo_call_at;
     uint16_t combo_sounds[12];
-    // How loud the game's own announcer lines are at the factory volume (the
-    // 90th percentile of their RMS over 20 ms, in output samples, measured
-    // by subtracting a run with them taken out): the pack's are levelled to
-    // it. 0 leaves them as they are.
-    uint16_t announcer_level;
+    // How loud the game's own line for each of those calls is at the factory
+    // volume, in LUFS (ITU-R BS.1770, full scale being the sound board's
+    // 16-bit output), measured as announcer.c measures the pack's, on a run
+    // with the line taken out subtracted from one with it. The pack's line
+    // for a call is levelled to it; calls with no line of the game's get
+    // the mean of the others. All 0 leaves the pack's lines as they are.
+    double announcer_loudness[12];
     // The names of combos on screen (words.h): the game draws each as one
     // picture from a bank, which starts combo_words_off bytes on from where
     // the RAM word at combo_words points, with the word combo_words_head,
