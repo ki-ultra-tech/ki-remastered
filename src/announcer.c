@@ -101,37 +101,119 @@ static bool load_wav(const char *path, int16_t **pcm, uint32_t *len, uint32_t *r
     return *len > 0;
 }
 
-// Scale a line to the loudness of the game's own announcer
-// (game.announcer_level): files extracted from other games are often
-// mastered several times louder. Loudness: the 90th percentile of the
-// RMS of 20 ms steps, from the first sound to the last.
-static int by_size(const void *a, const void *b)
+// Scale a line to the loudness of the game's own line for the same call
+// (game.announcer_loudness): files extracted from other games are often
+// mastered several times louder. Loudness as ITU-R BS.1770 measures it,
+// close to how loud speech sounds: K-weighted (the highs count more and
+// rumble not at all), in 400 ms blocks every 100 ms, with the quiet ones
+// (reverb tails) left out. Levelled by the RMS of their loudest 20 ms
+// stretches instead, the 2013 game's lines came out 1 to 2 dB quieter.
+#define PI 3.14159265358979
+
+// K-weighting at any sample rate: a high shelf (+4 dB above ~1.7 kHz),
+// then a high pass at ~38 Hz; coefficients derived as in libebur128.
+static void k_weight(double rate, double b[2][3], double a[2][3])
 {
-    double x = *(const double *)a, y = *(const double *)b;
-    return x < y ? -1 : x > y;
+    double K = tan(PI * 1681.974450955533 / rate), Q = 0.7071752369554196;
+    double vh = pow(10, 3.999843853973347 / 20), vb = pow(vh, 0.4996667741545416);
+    double a0 = 1 + K / Q + K * K;
+    b[0][0] = (vh + vb * K / Q + K * K) / a0;
+    b[0][1] = 2 * (K * K - vh) / a0;
+    b[0][2] = (vh - vb * K / Q + K * K) / a0;
+    a[0][1] = 2 * (K * K - 1) / a0;
+    a[0][2] = (1 - K / Q + K * K) / a0;
+    K = tan(PI * 38.13547087602444 / rate);
+    Q = 0.5003270373238773;
+    a0 = 1 + K / Q + K * K;
+    b[1][0] = 1; b[1][1] = -2; b[1][2] = 1;
+    a[1][1] = 2 * (K * K - 1) / a0;
+    a[1][2] = (1 - K / Q + K * K) / a0;
 }
 
-static void level_clip(int16_t *pcm, uint32_t len, uint32_t rate)
+// Loudness in LUFS, full scale being a 16-bit sample's.
+static double loudness(const int16_t *pcm, uint32_t len, uint32_t rate)
+{
+    double b[2][3], a[2][3], z[2][2] = { { 0 } };
+    k_weight(rate, b, a);
+    uint32_t step = rate / 10, n = len / step;      // 100 ms steps
+    if (!n) { n = 1; step = len; }
+    double *sq = calloc(n, sizeof *sq);             // each step's sum of squares
+    for (uint32_t i = 0; i < n * step; i++) {
+        double v = pcm[i] / 32768.0;
+        for (int s = 0; s < 2; s++) {               // the two biquads, transposed direct form II
+            double y = b[s][0] * v + z[s][0];
+            z[s][0] = b[s][1] * v - a[s][1] * y + z[s][1];
+            z[s][1] = b[s][2] * v - a[s][2] * y;
+            v = y;
+        }
+        sq[i / step] += v * v;
+    }
+    // blocks of four steps (a shorter line: one block), gated at -70 LUFS,
+    // then at 10 LU under the mean of those
+    uint32_t span = n < 4 ? n : 4, blocks = n - span + 1;
+    double *ms = malloc(blocks * sizeof *ms), gate = pow(10, (-70 + 0.691) / 10), sum = 0, out = -200;
+    int count = 0;
+    for (uint32_t k = 0; k < blocks; k++) {
+        ms[k] = 0;
+        for (uint32_t s = 0; s < span; s++) ms[k] += sq[k + s];
+        ms[k] /= (double)span * step;
+        if (ms[k] > gate) { sum += ms[k]; count++; }
+    }
+    if (count) {
+        double rel = sum / count / 10;
+        sum = 0; count = 0;
+        for (uint32_t k = 0; k < blocks; k++)
+            if (ms[k] > gate && ms[k] > rel) { sum += ms[k]; count++; }
+        out = -0.691 + 10 * log10(sum / count);
+    }
+    free(ms);
+    free(sq);
+    return out;
+}
+
+// The game's call (as combo_sounds) a line is as loud as: its own, for the
+// arcade's names; for the 2013 game's, the one said at about the same count.
+static int call_of(int line)
+{
+    switch (line) {
+    case L_QUAD:    return L_SUPER;             // 4 hits
+    case L_SOLID:   return L_HYPER;             // 5
+    case L_EXTREME: return L_MONSTER;           // 10
+    case L_INSANE: case L_BEASTLY: case L_CRAZY: case L_GODLIKE:
+        return L_KILLER;                        // past 15: said where the game says Killer
+    case L_ULTRA:   return 10;
+    case L_BREAKER: return 11;
+    default:        return line;                // Triple to Killer: calls 0-9
+    }
+}
+
+static double target_loudness(int line)
+{
+    double l = game.announcer_loudness[call_of(line)], sum = 0;
+    int n = 0;
+    for (int k = 0; !l && k < 12; k++)
+        if (game.announcer_loudness[k]) { sum += game.announcer_loudness[k]; n++; }
+    return l ? l : n ? sum / n : 0;
+}
+
+static void level_clip(int line, int16_t *pcm, uint32_t len, uint32_t rate)
 {
     int peak = 0;
     for (uint32_t i = 0; i < len; i++) peak = abs(pcm[i]) > peak ? abs(pcm[i]) : peak;
-    uint32_t from = 0, to = len, step = rate / 50;
+    double target = target_loudness(line);
+    if (!target || !peak) return;
+    // from the first sound to the last, so silence around the line doesn't
+    // move the blocks
+    uint32_t from = 0, to = len;
     while (from < to && abs(pcm[from]) * 50 <= peak) from++;
     while (to > from && abs(pcm[to - 1]) * 50 <= peak) to--;
-    uint32_t n = (to - from) / step;
-    if (!game.announcer_level || !peak || !n) return;
-    double *rms = malloc(n * sizeof *rms);
-    for (uint32_t w = 0; w < n; w++) {
-        double sum = 0;
-        for (uint32_t i = 0; i < step; i++) { double v = pcm[from + w * step + i]; sum += v * v; }
-        rms[w] = sqrt(sum / step);
-    }
-    qsort(rms, n, sizeof *rms, by_size);
-    double gain = game.announcer_level / (rms[n * 9 / 10] > 1 ? rms[n * 9 / 10] : 1);
-    free(rms);
+    double l = loudness(pcm + from, to - from, rate);
+    if (l < -100) return;
+    double gain = pow(10, (target - l) / 20);
+    if (peak * gain > 32767) gain = 32767.0 / peak;     // never clipped
     for (uint32_t i = 0; i < len; i++) {
         double v = pcm[i] * gain;
-        pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        pcm[i] = (int16_t)(v < 0 ? v - 0.5 : v + 0.5);
     }
 }
 
@@ -150,7 +232,7 @@ bool announcer_load(void)
     for (int i = 0; i < NLINES; i++) {
         snprintf(path, sizeof path, "%s/%s.wav", dir, line_names[i]);
         if (load_wav(path, &clips[i].pcm, &clips[i].len, &clips[i].rate)) {
-            level_clip(clips[i].pcm, clips[i].len, clips[i].rate);
+            level_clip(i, clips[i].pcm, clips[i].len, clips[i].rate);
             found++;
         }
         else { free(clips[i].pcm); clips[i].pcm = NULL; }

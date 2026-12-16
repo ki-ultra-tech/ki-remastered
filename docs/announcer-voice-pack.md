@@ -42,9 +42,11 @@ and `[paths] announcer` (empty: `announcer/` in the data folder).
 
 The files can be PCM (8, 16, 24 or 32-bit) or 32-bit float, at any sample
 rate, mono or stereo (mixed to mono). Each is levelled to the loudness of
-the game's own announcer, so lines mastered louder (the 2013 game's are
-five to eight times louder) sit with the arcade's; `announcer_volume`
-adjusts from there. Trim any silence before the line so it comes in on time.
+the game's own line for the same call (for Insane to Godlike, its Killer,
+whose place they take), so lines mastered louder (the 2013 game's are four
+to eleven times louder) sit with the arcade's; `announcer_volume` adjusts
+from there. Levelling never makes a line clip. Trim any silence before the
+line so it comes in on time.
 
 | File | `arcade`: hits | `extended`: hits | `2013`: hits |
 |---|---|---|---|
@@ -147,11 +149,26 @@ Keep the pack to yourself: it is Microsoft's audio. `announcer/` and
   plays it. The game profile (`game.h`) has the sound board's numbers for
   the combo calls (`combo_sounds`) and where the game keeps each player's
   combo display and hit count (`combo_display`, `combo_hits`,
-  `combo_quiet`, `combo_ultra`, `sound_mute`), and how loud its own
-  announcer is (`announcer_level`, the 90th percentile of the lines' RMS
-  over 20 ms, measured from a run with them taken out), which each file is
-  levelled to as it loads. A version whose profile has no `combo_sounds`
-  gets no pack and no menu row.
+  `combo_quiet`, `combo_ultra`, `sound_mute`), and how loud its own line
+  for each call is (`announcer_loudness`), which each file is levelled to
+  as it loads. A version whose profile has no `combo_sounds` gets no pack
+  and no menu row.
+- Levelling (`level_clip()`): a file's loudness is measured as ITU-R
+  BS.1770 measures it (K-weighted, in 400 ms blocks every 100 ms, gated at
+  -70 LUFS and at 10 LU under the mean), from its first sound to its last,
+  and it is scaled to the profile's figure for the call it stands in for:
+  its own name's; for Quad, Solid and Extreme the call at the same count
+  (Super, Hyper, Monster); for Insane to Godlike, Killer's. A call the game
+  has no line for (UltraCombo 2's names) gets the mean of those it has. The
+  gain stops short of clipping. The profile's figures were measured the
+  same way at the board's output, on a recording with the game's line
+  minus one with the pack on and silent files. The game's lines differ by
+  up to 3 dB (UltraCombo: Master -34.4 LUFS to Monster and Ultra -31.5;
+  UltraCombo 2's are 2 to 3 dB louder), so each file gets its own call's
+  figure. Levelled by the 90th percentile of their RMS over 20 ms, as
+  before, the 2013 lines came out 1 to 2 dB under the game's by this
+  measure: more of their sound is in short bursts, which that percentile
+  took for the whole line.
 - With `announcer_lines = new`, a call is left alone when the game's own
   line is the name the combo should get, so those lines are exactly the
   game's.
@@ -221,6 +238,13 @@ each line, so each call can be told apart in a recording.
   off, with silent WAVs and with tones: the pack-off and silent runs differ
   only where the game's lines were, the tone and silent ones only at the
   pack's lines.
+- Loudness: with those pokes and `announcer_names = arcade`,
+  `announcer_lines = all`, the tone run minus the silent one is each of
+  the pack's lines as heard. Measured as `level_clip()` measures, each
+  should come out at the profile's figure for its call, within about
+  0.1 dB. The profile's figures come from the pack-off run minus the
+  silent one, which is the game's own lines: that is game audio, so
+  measure it on your own machine only and delete the recordings.
 - Names on screen: a headless run with `KI2_HD=PACK KI2_HD_SHOT=F,...`
   writes those frames in HD (`hd_<F>.png`) and at the game's resolution
   (`frame_<F>.ppm`); without a pack, `--headless F` writes the last frame
