@@ -116,8 +116,8 @@ static void build_table(void)
         "the announcer's combo calls from your own WAV files in the announcer folder (see docs/announcer-voice-pack.md)", 0);
     add("audio", "announcer_names", T_ENUM, &cfg.announcer_names, "extended",
         "with the pack: arcade (the game's names, Triple to Killer), extended (the arcade's up to 15 hits, then the 2013 game's "
-        "Insane, Beastly, Crazy, Godlike, and Holy Shit past 50) or 2013 (the 2013 game's by hit count, Triple, Quad, Solid... "
-        "Godlike, and Holy Shit past 50)", announcer_names);
+        "Insane, Beastly, Crazy, Godlike, and Holy Shit from 50) or 2013 (the 2013 game's by hit count, Triple, Quad, Solid... "
+        "Godlike, and Holy Shit from 50)", announcer_names);
     add("audio", "announcer_lines", T_ENUM, &cfg.announcer_lines, "new",
         "with the pack: new (the game's own line wherever it calls the right name; the pack for the rest) or all (every line the pack has)",
         announcer_lines);

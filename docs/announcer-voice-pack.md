@@ -4,7 +4,7 @@ Adds combo calls from WAV files you supply, such as the 2013 Killer
 Instinct's, taken from your own copy of that game. By default the game's
 own lines stay as they are for every combo the arcade names, and the pack
 adds the 2013 game's new names for long combos: Insane, Beastly, Crazy and
-Godlike, and Holy Shit for any combo past 50 hits that isn't an Ultra. It
+Godlike, and Holy Shit for any combo of 50 hits or more that isn't an Ultra. It
 can also replace every line, or follow the 2013 game's names all the way
 (Triple, Quad, Solid ... Godlike). In UltraCombo the name on
 screen changes to match, in the game's own lettering. UltraCombo 2 shows
@@ -23,9 +23,9 @@ default, and the emulation is the same with it on or off.
    - **Original + 2013 names past 15 hits** (`extended`, `new`): the game's
      lines up to 15 hits, then Insane, Beastly, Crazy and Godlike, three
      hits each, closer together than in the 2013 game so that none of the
-     game's names is said again past 15, and Holy Shit past 50. In
+     game's names is said again past 15, and Holy Shit from 50. In
      UltraCombo 2 every name comes from the pack.
-   - **2013 names, all from pack** (`2013`, `all`), with Holy Shit past 50.
+   - **2013 names, all from pack** (`2013`, `all`), with Holy Shit from 50.
    - **Arcade names, all from pack** (`arcade`, `all`).
 3. The log (`ki1.log`, `ki2.log`) says what was found:
    `announcer: 20 of 20 lines in ...`.
@@ -67,8 +67,8 @@ line so it comes in on time.
 | `king.wav` | 11 | 11 | 21-23 |
 | `crazy.wav` | | 22-24 | 24-26 |
 | `killer.wav` | 12 or more | 12-15 | 27-29 |
-| `godlike.wav` | | 25-50 | 30-50 |
-| `holy-shit.wav` | | 51 or more | 51 or more |
+| `godlike.wav` | | 25-49 | 30-49 |
+| `holy-shit.wav` | | 50 or more | 50 or more |
 | `ultra.wav` | an Ultra | an Ultra | an Ultra |
 | `combo-breaker.wav` | a combo breaker | a combo breaker | a combo breaker |
 
@@ -256,8 +256,8 @@ each line, so each call can be told apart in a recording.
 - Names on screen: a headless run with `KI2_HD=PACK KI2_HD_SHOT=F,...`
   writes those frames in HD (`hd_<F>.png`) and at the game's resolution
   (`frame_<F>.ppm`); without a pack, `--headless F` writes the last frame
-  (`frame_last.ppm`, in the working folder). Poke 10, 13, 16, 19 and 33
-  hits (hex) for Insane, Beastly, Crazy, Godlike and Holy Shit (32 is
+  (`frame_last.ppm`, in the working folder). Poke 10, 13, 16, 19 and 32
+  hits (hex) for Insane, Beastly, Crazy, Godlike and Holy Shit (31 is
   still Godlike; 3c with the Ultra flag is still Ultra), and use the second
   player's display (`F:87b63:HITS,F:87b62:89`) as well: the names are
   centred on each player's side. Check the frames as the name comes up

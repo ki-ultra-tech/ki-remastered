@@ -12,7 +12,7 @@
 
 // The lines, by file name (<name>.wav). The arcade's names come first, in
 // the order of the games' calls for 3 to 12+ hits; then the 2013 game's,
-// and Holy Shit, for combos past 50 hits.
+// and Holy Shit, for combos of 50 hits or more.
 enum { L_TRIPLE, L_SUPER, L_HYPER, L_BRUTAL, L_MASTER, L_AWESOME, L_BLASTER, L_MONSTER, L_KING, L_KILLER,
        L_QUAD, L_SOLID, L_EXTREME, L_INSANE, L_BEASTLY, L_CRAZY, L_GODLIKE, L_HOLY,
        L_ULTRA, L_BREAKER, NLINES };
@@ -24,18 +24,18 @@ static const char *const line_names[NLINES] = {
 
 // Names by hit count, each from `hits` up to the next. The 2013 game's
 // (its "Basic", 2 hits, is left out: the arcade games call nothing under 3),
-// then Holy Shit past 50...
+// then Holy Shit from 50...
 typedef struct { int hits, line; } tier_t;
 static const tier_t tiers_2013[] = {
     { 3, L_TRIPLE }, { 4, L_QUAD }, { 5, L_SOLID }, { 6, L_HYPER }, { 7, L_BRUTAL },
     { 8, L_MASTER }, { 9, L_BLASTER }, { 10, L_EXTREME }, { 12, L_AWESOME }, { 14, L_MONSTER },
     { 16, L_INSANE }, { 18, L_BEASTLY }, { 21, L_KING }, { 24, L_CRAZY }, { 27, L_KILLER }, { 30, L_GODLIKE },
-    { 51, L_HOLY }, { 0, 0 }
+    { 50, L_HOLY }, { 0, 0 }
 };
 // ...and the arcade's up to 15 hits, then the 2013 game's new names, three
 // hits each and none of the arcade's said again, then Holy Shit (`extended`).
 static const tier_t tiers_extended[] = {
-    { 16, L_INSANE }, { 19, L_BEASTLY }, { 22, L_CRAZY }, { 25, L_GODLIKE }, { 51, L_HOLY },
+    { 16, L_INSANE }, { 19, L_BEASTLY }, { 22, L_CRAZY }, { 25, L_GODLIKE }, { 50, L_HOLY },
     { 0, 0 }
 };
 
