@@ -385,6 +385,23 @@ static void cover_stills(int b, const still_t *by, int x0, int y0, int w, int ro
     }
 }
 
+/* A line along the floor's edges softened (sprites.h, edges_watch): what
+   changes in its rectangle before the next draw is its blending, which the
+   HD floor's straight edges don't need: the layers there still show. */
+static struct { bool has; int x0, y0, x1, y1; uint16_t px[320 * 240]; } soft[2];
+
+static void soften(list_t *l, int b)
+{
+    if (!soft[b].has) return;
+    soft[b].has = false;
+    const uint16_t *fb = buffer_pixels(b);
+    for (int y = soft[b].y0; y < soft[b].y1; y++)
+        for (int x = soft[b].x0; x < soft[b].x1; x++) {
+            int p = y * 320 + x;
+            if (fb[p] != soft[b].px[p] && l->bd_layer[p]) l->bd[p] = fb[p];
+        }
+}
+
 // The list of a framebuffer the game is drawing into: a new one if what it
 // had was shown.
 static list_t *begin(int b)
@@ -395,13 +412,40 @@ static list_t *begin(int b)
         l->presented = l->full = false;
         memset(l->bd_layer, 0, 320 * 240);
         memset(l->added, 0, 320 * 240);
+        soft[b].has = false;
         put_stills(l, b);
     }
+    soften(l, b);
     return l;
+}
+
+static void on_edge(int buffer, int x0, int y0, int x1, int y1)
+{
+    list_t *l = begin(buffer);
+    take_after(l, buffer);
+    const uint16_t *fb = buffer_pixels(buffer);
+    for (int y = y0; y < y1; y++) memcpy(&soft[buffer].px[y * 320 + x0], &fb[y * 320 + x0], 2 * (size_t)(x1 - x0));
+    soft[buffer].x0 = x0; soft[buffer].y0 = y0; soft[buffer].x1 = x1; soft[buffer].y1 = y1;
+    soft[buffer].has = true;
 }
 
 // Could the draw have written this pixel? Its shape, a little spread: what
 // else changed in its rectangle before the next draw was some other code's.
+/* A sprite drawn at under half its size: the blitter takes one of the
+   several pixels under each of the screen's, not always the middle one, so
+   any of them may be the one it drew (the canyon's distant birds, a tenth of
+   their size, otherwise left dots of the game's pixels round them). */
+static bool covers_shrunk(const draw_t *d, const index_t *ix, float u, float v, float fw, float fh)
+{
+    if (u + fw <= 0 || v + fh <= 0 || u >= ix->w || v >= ix->h) return false;
+    int x0 = u > 0 ? (int)u : 0, y0 = v > 0 ? (int)v : 0;
+    int x1 = u + fw < ix->w ? (int)ceilf(u + fw) : ix->w, y1 = v + fh < ix->h ? (int)ceilf(v + fh) : ix->h;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+            if (ix->px[y * ix->w + (d->mirrored ? ix->w - 1 - x : x)] != 255) return true;
+    return false;
+}
+
 static bool covers(const draw_t *d, const index_t *ix, int px, int py)
 {
     if (d->text) {                                  // a letter: its pixels, and its shadow's
@@ -412,7 +456,10 @@ static bool covers(const draw_t *d, const index_t *ix, int px, int py)
         return false;
     }
     if (d->pic) return px >= d->x0 && px < d->x1 && py >= d->y0 && py < d->y1;    // all of it
-    float u = (px + 0.5f - d->x0) * ix->w / (d->x1 - d->x0), v = (py + 0.5f - d->y0) * ix->h / (d->y1 - d->y0);
+    if (d->x1 <= d->x0 || d->y1 <= d->y0) return false;
+    float fw = ix->w / (d->x1 - d->x0), fh = ix->h / (d->y1 - d->y0);   // its pixels in one of the screen's
+    if (fw >= 2 || fh >= 2) return covers_shrunk(d, ix, (px - d->x0) * fw, (py - d->y0) * fh, fw, fh);
+    float u = (px + 0.5f - d->x0) * fw, v = (py + 0.5f - d->y0) * fh;
     if (u < 0 || v < 0 || u >= ix->w || v >= ix->h) return false;
     int x = (int)u, y = (int)v;
     if (d->mirrored) x = ix->w - 1 - x;
@@ -882,6 +929,18 @@ static void on_bgframe(const bgframe_draw_t *s)
         l->bd_src[2 * p] = s->src[2 * p];
         l->bd_src[2 * p + 1] = s->src[2 * p + 1];
     }
+    // a layered stage's rim: the sky under it all, its skyline drawn from
+    // the art over it (the game's edge steps from pixel to pixel)
+    if (s->rim_y1 > s->rim_y0 && s->npics == 2 && layer[0] > 0 && layer[1] > 0)
+        for (int k = 0; k < 2; k++) {
+            hd_backdrop_t *b = &l->b[layer[k] - 1];
+            b->rim_y0 = s->rim_y0; b->rim_y1 = s->rim_y1; b->rim_with = layer[1 - k];
+            b->rim_at[0] = (float)s->rim_at[k][0]; b->rim_at[1] = (float)s->rim_at[k][1];
+            b->keyed = k == 1;
+            b->x0 = 0; b->x1 = 320;
+            if (b->y0 > s->rim_y0) b->y0 = s->rim_y0;
+            if (b->y1 < s->rim_y1) b->y1 = s->rim_y1;
+        }
 }
 
 /* A side of a piece of the floor, as straight lines: where each row's first
@@ -1065,6 +1124,7 @@ void hd_vblank(int b)
         } else frozen_in_place(b);
         return;
     }
+    soften(l, b);
     take_after(l, b);
     drawn_over(l, b);
     shown.n = l->full ? 0 : l->n;
@@ -1137,6 +1197,7 @@ bool hd_init(const char *pack_dir)
     if (on) clouds_watch(on_cloud);
     if (on) fbsubs_watch(on_fbsub);
     if (on) fbcopies_watch(on_fbcopy);
+    if (on) edges_watch(on_edge);
     if (on && *pack) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;
 }

@@ -172,6 +172,11 @@ typedef struct {
     // (one for each x % 4, for 8-byte writes; each with a header of width,
     // rows and two zeros), and where the framebuffer's address is.
     uint32_t clouds, clouds_op, clouds_tab, clouds_fb;
+    // The same routine's adding loop where a stage jumps straight into it
+    // (KI1's canyon, its haze over the river): there v1 is the table, v0 the
+    // framebuffer, s7 and t8 whole pixels. Its address and the instruction
+    // there.
+    uint32_t clouds_at, clouds_at_op;
     // The decoder of the stages' background videos (sprites.c), which fills
     // a whole framebuffer: its address, the instruction 16 bytes in, where it
     // returns to, how the videos are made (BGVIDEO_*) and where the
@@ -246,6 +251,11 @@ typedef struct {
     // darker, under their text): its address, the instruction 16 bytes in,
     // the picture and where the framebuffer's address is.
     uint32_t fbcopy, fbcopy_op, fbcopy_src, fbcopy_fb;
+    // The routines that soften the edges of the floor's polygons once they're
+    // drawn, blending the pixels along a line with their neighbours (KI1's
+    // castle roof: the red roof, the wall): their addresses, and the
+    // instruction both have 12 bytes in.
+    uint32_t edges[2], edges_op;
     // a stage drawn in layers (sprites.c): a sky, a scrolling picture of
     // walls with a rim the sky shows over; KI1's canyon and the like
     uint32_t layers, layers_op, layers_sky, layers_ret, layers_vars[2];

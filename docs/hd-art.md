@@ -64,8 +64,17 @@ Keep in mind how the game shows it:
 - Things the game draws into the picture or over it stay where the game
   puts them: the night rooftop's two billboards (at 195,105, 50x34, and
   583,90, 58x39, in 960x320 pixels), and the clouds drifting over the
-  night and sunset rooftops (one picture for both, so new cloud art
-  changes both).
+  night and sunset rooftops and the haze over the canyon's river (one
+  picture for all three, so new cloud art changes them all).
+- The canyon bridge is drawn in layers, not from a backdrop: its walls
+  are one 500x226 picture that slides sideways with the camera and doesn't
+  wrap (a fight shows columns from about 7 to 492; rows 180-225 never
+  show), under a sky of 100 frames, 320x98 each, that doesn't move. Art
+  for the walls must be exactly 500:226, and for each sky frame 320:98.
+  Rows 0-36 of the walls are the canyon's rim, drawn over the bottom of
+  the sky: there the skyline is taken from the art, the sky showing above
+  each column's first pixel that isn't black, so leave the art black above
+  its rocks.
 - When a fighter is in danger, Killer Instinct flashes the stage red by
   taking green and blue from every pixel drawn before the fighters. The
   same is taken from the art, so a blue sky flashes purple rather than
@@ -77,9 +86,21 @@ The emulation is untouched. Read-only hooks (`hooks.h`) on the games'
 drawing routines record what each frame draws into its framebuffer:
 
 - the sprite blitter: every sprite, with its palette, position, scale and
-  drawing mode;
+  drawing mode. A sprite drawn at under half its size (the canyon's
+  distant birds, a tenth of theirs) takes one of the several pixels under
+  each of the screen's, so every screen pixel that has any of its pixels
+  under it counts as the sprite's;
 - the backdrop blitter, the stage-video decoder, and the floor's textured,
-  flat and shaded polygons;
+  flat and shaded polygons. A shaded polygon's colours come from a ramp
+  in which each 5-bit colour is repeated for a few shades, so the game's
+  floor shows bands; the HD floor softens each step over half of the run
+  either side (`RAMP_SOFT` in `src/hd_gl.c`), so the bands go and the
+  floor's darker patches keep their shape;
+- the routines that soften the floor polygons' edges once they're drawn
+  (Killer Instinct, profile `edges`), blending the pixels along each edge
+  with their neighbours: the HD floor's edges are straight at full
+  resolution, so the pixels they blended are drawn from the layers there,
+  not as the game left them;
 - the routines that draw whole pictures: movies, the title screen's
   run-length pictures, still screens, the high scores' background, the
   pictures added over movies (the Rare logo) and the bios' letters;
@@ -95,9 +116,16 @@ drawing routines record what each frame draws into its framebuffer:
   advert from its pictures' art, the small fight from the HD picture of
   the frame before (`HD_SCREEN`);
 - the routine that adds the clouds drifting over the night rooftop to the
-  picture, colour by colour (profile `clouds`): drawn added over the HD
-  sky from the cloud picture's art. Until that art is in the pack, the
-  pixels a cloud changed are drawn as before;
+  picture, colour by colour (profile `clouds`), and the haze over the
+  canyon's river, which jumps straight into its loop (`clouds_at`): drawn
+  added over the HD layers from the cloud picture's art. Until that art is
+  in the pack, the pixels a cloud changed are drawn as before;
+- on stages drawn in layers (profile `layers`, the canyon), the rim of the
+  walls, which the game draws over the sky column by column from each
+  column's first pixel that isn't black: in HD both layers are drawn
+  across the rim's rows and the walls' art keeps its own skyline (each
+  column of the art clear above its first pixel that isn't black, with a
+  soft edge), so the edge is the art's, not the game's steps;
 - Killer Instinct's danger flash, the routine that takes the same amount
   of each colour from the whole picture every frame while a fighter is in
   danger (profile `fbsub`): it is taken from the art of everything drawn
@@ -168,8 +196,10 @@ game's palette like the pack's, so a fade still shows.
 - Killer Instinct: the logo flying in after the first demo fight is drawn
   by the game's own 3D renderer and stays as before. On the lava stage,
   the haze behind the bridge and shadows over the bridge's planks stay as
-  before. So do the health bars, the castle roof's lightning flash, and
-  part of the victory movie's last frame before the Winner screen.
+  before, as do the fighters' shadows on the canyon's bridge. So do the
+  health bars, the castle roof's lightning flash, the castle's walls in
+  the fly-in before each round there, and part of the victory movie's
+  last frame before the Winner screen.
 - Killer Instinct 2: the biographies' text, the high-score names and fades
   between screens are drawn as before. Its attract-mode pictures need a
   long upscaling run (about 2,500).
@@ -187,7 +217,8 @@ game's palette like the pack's, so a fade still shows.
 - The night rooftop (Killer Instinct): `tools/regress-ki1.txt` with the
   second player's start moved from frame 2060 to 2089 picked it in
   testing on the interpreter (`KI2_NOREC=1`); with translated code, 2056
-  picked it, 2076 the sunset rooftop and 2068 the castle roof. Which
+  picked it, 2076 the sunset rooftop, 2068 the castle roof and 2048 the
+  canyon bridge. Which
   stage comes up depends on the settings file (its audits), so copy the
   same one before each run. The billboards are on
   screen during the fly-in before the round (from about frame 2576 to

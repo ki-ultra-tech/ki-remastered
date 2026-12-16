@@ -716,7 +716,7 @@ static void on_bgvideo(uint32_t pc, bool link, const cpu_t *c, void *user)
     static uint16_t px[320 * 240], at[320 * 240];
     static uint8_t pic_of[320 * 240];
     static int16_t src[320 * 240 * 2];
-    bgframe_draw_t d = { px, vf_buffer, 0, { { 0 } }, vf_pic_of, vf_src, false, false, 0, 0 };
+    bgframe_draw_t d = { px, vf_buffer, 0, { { 0 } }, vf_pic_of, vf_src, false, false, 0, 0, 0, 0, { { 0 } } };
     int32_t shake = vf_shake;
     vf_buffer = -1;
     if (!hook_peek((d.buffer ? 0x80058000u : 0x80030000u) + (uint32_t)(shake * 2), px, sizeof px)) return;
@@ -784,7 +784,7 @@ static void on_movie(uint32_t pc, bool link, const cpu_t *c, void *user)
             src[2 * p] = (int16_t)(2 * x);
             src[2 * p + 1] = (int16_t)y;
         }
-    bgframe_draw_t d = { px, base == 0x58000, 1, { { 0 } }, pic_of, src, true, false, x0, y0 };
+    bgframe_draw_t d = { px, base == 0x58000, 1, { { 0 } }, pic_of, src, true, false, x0, y0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ sprite_hash(pic, (size_t)w * rows * 2), pic, w, rows, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -814,7 +814,7 @@ static void on_addpic(uint32_t pc, bool link, const cpu_t *c, void *user)
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
             if (pic[y * w + x]) px[(y0 + y) * 320 + x0 + x] = add555(px[(y0 + y) * 320 + x0 + x], pic[y * w + x]);
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, NULL, NULL, true, true, x0, y0 };
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, NULL, NULL, true, true, x0, y0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ sprite_hash(pic, (size_t)w * h * 2), pic, w, h, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -845,7 +845,7 @@ static void on_piccopy(uint32_t pc, bool link, const cpu_t *c, void *user)
         src[2 * p] = (int16_t)(2 * (p % 320));
         src[2 * p + 1] = (int16_t)(p / 320);
     }
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ sprite_hash(px, sizeof px), px, 320, 240, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -888,7 +888,7 @@ static void on_rlepic(uint32_t pc, bool link, const cpu_t *c, void *user)
         src[2 * p] = (int16_t)(2 * (p % 320));
         src[2 * p + 1] = (int16_t)(p / 320);
     }
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ sprite_hash(px, sizeof px), px, 320, 240, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -903,7 +903,7 @@ static void pass_screen(const uint16_t *px, uint32_t fb, uint64_t hash)
         src[2 * p] = (int16_t)(2 * (p % 320));
         src[2 * p + 1] = (int16_t)(p / 320);
     }
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ hash, px, 320, 240, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -982,7 +982,7 @@ static void on_framepic(uint32_t pc, bool link, const cpu_t *c, void *user)
             src[2 * p] = (int16_t)(2 * x);
             src[2 * p + 1] = (int16_t)y;
         }
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, x0, y0 };
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, x0, y0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ sprite_hash(pic, (size_t)w * rows * 2), pic, w, rows, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -1168,6 +1168,38 @@ bool fbcopies_watch(fbcopy_watch_fn fn)
     return nfc > 1 || hook_add(game.fbcopy, on_fbcopy, NULL);
 }
 
+/* The routines that soften the floor's edges once its polygons are drawn
+   (profile edges): along a line from (a0, a1) to (a2, a3), in pixels, rows
+   a1 to a3, each pixel blended with the one beside it, or above or below
+   it, by how far the line is through it; v0 is the framebuffer. Reported
+   as the rectangle they may change. */
+static edge_watch_fn ed_watchers[MAX_WATCH];
+static int ned;
+
+static void on_edge(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)link; (void)user;
+    uint32_t op, fb = (uint32_t)c->r[2] & 0xfffff;
+    if (!hook_peek(pc + 12, &op, 4) || op != game.edges_op || (fb != 0x30000 && fb != 0x58000)) return;
+    int32_t x0 = (int32_t)c->r[4], y0 = (int32_t)c->r[5], x1 = (int32_t)c->r[6], y1 = (int32_t)c->r[7];
+    if (y1 <= y0 || y0 >= 240 || y1 < 0 || x0 < -4096 || x0 > 4096 || x1 < -4096 || x1 > 4096) return;
+    int span = abs(x1 - x0) / (y1 - y0) + 2;    // a shallow line's pixels in a row, and more
+    int xa = (x0 < x1 ? x0 : x1) - span, xb = (x0 > x1 ? x0 : x1) + span + 1, ya = y0 - 1, yb = y1 + 2;
+    if (xa < 0) xa = 0;
+    if (xb > 320) xb = 320;
+    if (ya < 0) ya = 0;
+    if (yb > 240) yb = 240;
+    if (xa >= xb || ya >= yb) return;
+    for (int i = 0; i < ned; i++) ed_watchers[i](fb == 0x58000, xa, ya, xb, yb);
+}
+
+bool edges_watch(edge_watch_fn fn)
+{
+    if (!game.edges[0] || ned == MAX_WATCH) return false;
+    ed_watchers[ned++] = fn;
+    return ned > 1 || (hook_add(game.edges[0], on_edge, NULL) && (!game.edges[1] || hook_add(game.edges[1], on_edge, NULL)));
+}
+
 /* A small picture (profile portrait), drawn at the routine's entry with a0 =
    which one in portrait_tab, a2 and a3 = where (its top left), and a1 = 0
    to put it half over what is there (the portraits not picked), else
@@ -1197,20 +1229,30 @@ static void on_portrait(uint32_t pc, bool link, const cpu_t *c, void *user)
 /* A cloud (profile clouds): the routine has worked out where; it adds the
    version of its picture shifted right by mid % 4 at left & ~3 (left: the
    middle less half the width), whole rows of 8 bytes, unless it would go
-   below row 239. Passed on as its unshifted picture where that puts it. */
+   below row 239. Passed on as its unshifted picture where that puts it.
+   A stage that jumps into the adding loop (clouds_at) has the table and the
+   framebuffer in registers, and the place in whole pixels. */
 static cloud_watch_fn cl_watchers[MAX_WATCH];
 static int ncl;
 
 static void on_cloud(uint32_t pc, bool link, const cpu_t *c, void *user)
 {
-    (void)pc; (void)link; (void)user;
+    (void)link; (void)user;
     uint32_t op, tab, pic, fb, obj = (uint32_t)c->r[5];
     int32_t wh[2];
     int16_t hdr[4];
-    if (!hook_peek(game.clouds + 16, &op, 4) || op != game.clouds_op || !hook_peek(obj + 0x30, wh, 8) ||
-        !hook_peek(game.clouds_tab, &tab, 4) || !hook_peek(tab, &pic, 4) || !hook_peek(pic, hdr, 8) ||
-        !hook_peek(game.clouds_fb, &fb, 4)) return;
-    int w = wh[0], h = wh[1], mid = (int32_t)c->r[23] >> 8, y = (int32_t)c->r[24] >> 8, left = mid - (w >> 1);
+    int mid, y;
+    if (pc == game.clouds_at) {
+        if (!hook_peek(game.clouds_at, &op, 4) || op != game.clouds_at_op) return;
+        tab = (uint32_t)c->r[3]; fb = (uint32_t)c->r[2];
+        mid = (int32_t)c->r[23]; y = (int32_t)c->r[24];
+    } else {
+        if (!hook_peek(game.clouds + 16, &op, 4) || op != game.clouds_op ||
+            !hook_peek(game.clouds_tab, &tab, 4) || !hook_peek(game.clouds_fb, &fb, 4)) return;
+        mid = (int32_t)c->r[23] >> 8; y = (int32_t)c->r[24] >> 8;
+    }
+    if (!hook_peek(obj + 0x30, wh, 8) || !hook_peek(tab, &pic, 4) || !hook_peek(pic, hdr, 8)) return;
+    int w = wh[0], h = wh[1], left = mid - (w >> 1);
     int x = (left & ~3) + (mid & 3);
     uint32_t spic;
     fb &= 0x1fffffff;
@@ -1227,7 +1269,7 @@ bool clouds_watch(cloud_watch_fn fn)
 {
     if (!game.clouds || ncl == MAX_WATCH) return false;
     cl_watchers[ncl++] = fn;
-    return ncl > 1 || hook_add(game.clouds, on_cloud, NULL);
+    return ncl > 1 || (hook_add(game.clouds, on_cloud, NULL) && (!game.clouds_at || hook_add(game.clouds_at, on_cloud, NULL)));
 }
 
 bool portraits_watch(portrait_watch_fn fn)
@@ -1271,7 +1313,7 @@ static void on_shrink(uint32_t pc, bool link, const cpu_t *c, void *user)
             map[2 * p] = (int16_t)(2 * u);
             map[2 * p + 1] = (int16_t)v;
         }
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, map, false, false, 0, 0 };
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, map, false, false, 0, 0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ sprite_hash(pic, sizeof pic), pic, 320, 240, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -1298,7 +1340,7 @@ static void on_piccheck(uint32_t pc, bool link, const cpu_t *c, void *user)
         src[2 * p] = (int16_t)(2 * (p % 320));
         src[2 * p + 1] = (int16_t)(p / 320);
     }
-    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0 };
+    bgframe_draw_t d = { px, fb == 0x58000, 1, { { 0 } }, pic_of, src, true, false, 0, 0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ h, px, 320, 240, false };
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
 }
@@ -1394,7 +1436,12 @@ static void on_layers(uint32_t pc, bool link, const cpu_t *c, void *user)
             int p = Y * 320 + x;
             uint16_t c = ly_pic[sy * w + scroll + x];
             if (solid) LY_PUT(p, 2, scroll + x, sy, c);
-            else if (c) { solid = true; pic_of[p] = 0; }       // blended
+            else if (c) {                       // blended: the sky's, so the HD art draws the skyline
+                solid = true; pic_of[p] = 0;
+                if (sky && Y - ly_sky_y0 - shake < ly_sky_rows) {
+                    pic_of[p] = 1; src[2 * p] = (int16_t)(2 * x); src[2 * p + 1] = (int16_t)(Y - ly_sky_y0 - shake);
+                }
+            }
         }
     }
     for (int i = 0; i < v[5]; i++) {
@@ -1403,10 +1450,20 @@ static void on_layers(uint32_t pc, bool link, const cpu_t *c, void *user)
         for (int x = 0; x < 320; x++) LY_PUT(Y * 320 + x, 2, scroll + x, sy, ly_pic[sy * w + scroll + x]);
     }
     #undef LY_PUT
-    bgframe_draw_t d = { px, buffer, 2, { { 0 } }, pic_of, src, false, false, 0, 0 };
+    bgframe_draw_t d = { px, buffer, 2, { { 0 } }, pic_of, src, false, false, 0, 0, 0, 0, { { 0 } } };
     d.pic[0] = (bg_picture_t){ ly_sky_hash, ly_sky, 320, sky ? ly_sky_rows : 1, false };
     d.pic[1] = (bg_picture_t){ ly_pic_hash, ly_pic, w, rows, false };
     if (!sky) { d.pic[0] = d.pic[1]; d.npics = 1; for (int p = 0; p < 320 * 240; p++) if (pic_of[p]) pic_of[p] = 1; }
+    else if (dir > 0) {                 // the rim's rows, where the sky is too
+        int top = ly_sky_y0 + shake, y0 = v[7] + shake, y1 = y0 + rn;
+        if (y0 < top) y0 = top;
+        if (y0 < 0) y0 = 0;
+        if (y1 > top + ly_sky_rows) y1 = top + ly_sky_rows;
+        if (y1 > 240) y1 = 240;
+        d.rim_y0 = y0; d.rim_y1 = y1;
+        d.rim_at[0][1] = -top;
+        d.rim_at[1][0] = scroll; d.rim_at[1][1] = v[6] - v[7] - shake;
+    }
     for (int k = 0; k < nvf; k++) vf_watchers[k](&d);
     ly_sky_buffer = -1;
 }
@@ -1676,10 +1733,16 @@ static void on_shade(uint32_t pc, bool link, const cpu_t *c, void *user)
         if (y < y0) y0 = y;
         y1 = y;
     }
+    // its colours, and up to 24 either side where they can be read, so
+    // that the HD renderer sees whole steps of the ramp at its ends
     static uint8_t tab[2 * 256];
     static uint16_t ramp[256];
-    if (y1 < 0 || hi - lo >= 256 || !hook_peek(gp + 2u * (uint32_t)lo, tab, 2 * (size_t)(hi - lo + 1))) return;
-    int n = hi - lo + 1;
+    if (y1 < 0 || hi - lo >= 256) return;
+    int more = (255 - (hi - lo)) / 2, from = lo - (more > 24 ? 24 : more), n = hi - lo + 1 + 2 * (lo - from);
+    if (!hook_peek(gp + 2u * (uint32_t)from, tab, 2 * (size_t)n)) {
+        from = lo; n = hi - lo + 1;
+        if (!hook_peek(gp + 2u * (uint32_t)lo, tab, 2 * (size_t)n)) return;
+    }
     for (int k = 0; k < n; k++) ramp[k] = (uint16_t)(tab[2 * k] | tab[2 * k + 1] << 8);
     static uint16_t px[320 * 240];
     floor_draw_t d;
@@ -1691,8 +1754,8 @@ static void on_shade(uint32_t pc, bool link, const cpu_t *c, void *user)
         for (int x = l; x <= r; x++) {
             uint32_t s4 = first[y] + (uint32_t)(rev ? r - x : x - l) * (uint32_t)s2;
             int k = ((int32_t)s4 >> 20) - lo;
-            if (k < 0 || k >= n) return;    // past the 32 bits
-            px[y * 320 + x] = ramp[k];
+            if (k < 0 || k > hi - lo) return;   // past the 32 bits
+            px[y * 320 + x] = ramp[k + lo - from];
             fl_drawn[y * 320 + x] = 1;
         }
         if (l <= r && l < d.x0) d.x0 = l;
@@ -1711,7 +1774,7 @@ static void on_shade(uint32_t pc, bool link, const cpu_t *c, void *user)
     double dir = rev ? -1 : 1, k = 1.0 / (1 << 20), y = 0.5 + a1;
     d.plane[1] = dir * s2 * k;
     d.plane[2] = (s1 - dir * (double)t0 * s2 / 65536.0) * k;
-    d.plane[0] = (s3 - y * s1 - dir * (a0 - y * t0) * (double)s2 / 65536.0) * k - lo;
+    d.plane[0] = (s3 - y * s1 - dir * (a0 - y * t0) * (double)s2 / 65536.0) * k - from;
     for (int i = 0; i < nfl; i++) fl_watchers[i](&d);
 }
 

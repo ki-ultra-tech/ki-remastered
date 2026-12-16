@@ -71,6 +71,46 @@ static art_t *slot(uint64_t hash)
     return &arts[i];
 }
 
+/* A backdrop's alpha: clear in each column down to its first lit pixel,
+   as a layered stage's rim leaves the sky there (fs_bd, keyed), and partly
+   clear at the edge, so it falls between the art's pixels. Where the first
+   lit pixel is is the middle of the columns' round it, so a dark crack
+   doesn't let a thin line of sky through. Rock in deep shadow is dark but
+   not black: a column is solid from a few pixels below its first one that
+   isn't black, even where nothing in it is lit. */
+static int lit(const uint8_t *p) { int m = p[0] > p[1] ? p[0] : p[1]; return p[2] > m ? p[2] : m; }
+
+static void key_columns(uint8_t *rgba, int w, int h)
+{
+    enum { R = 4, EDGE = 4 };
+    int *top = malloc(sizeof *top * (size_t)w);
+    if (!top) return;
+    for (int x = 0; x < w; x++) {
+        int y = 0, dark = h;
+        for (; y < h; y++) {
+            int m = lit(rgba + 4 * ((size_t)y * w + x));
+            if (m >= 16 && dark == h) dark = y;
+            if (m >= 48 || y >= dark + EDGE) break;
+        }
+        top[x] = y;
+    }
+    for (int x = 0; x < w; x++) {
+        int near[2 * R + 1], n = 0;
+        for (int k = x - R; k <= x + R; k++)
+            if (k >= 0 && k < w) {
+                int i = n++;
+                for (; i > 0 && near[i - 1] > top[k]; i--) near[i] = near[i - 1];
+                near[i] = top[k];
+            }
+        for (int y = 0; y < near[n / 2]; y++) {
+            uint8_t *p = rgba + 4 * ((size_t)y * w + x);
+            int m = lit(p);
+            p[3] = (uint8_t)(m <= 16 ? 0 : m >= 48 ? 255 : (m - 16) * 255 / 32);
+        }
+    }
+    free(top);
+}
+
 // The art and its palette from the pack; false if missing.
 static bool load(uint64_t hash, bool backdrop, uint8_t **rgba, uint16_t **ref, int *w, int *h)
 {
@@ -82,7 +122,10 @@ static bool load(uint64_t hash, bool backdrop, uint8_t **rgba, uint16_t **ref, i
     int n;
     *rgba = stbi_load(path, w, h, &n, 4);
     *ref = NULL;
-    if (backdrop) return *rgba != NULL;
+    if (backdrop) {
+        if (*rgba) key_columns(*rgba, *w, *h);
+        return *rgba != NULL;
+    }
     snprintf(path, sizeof path, "%s/%016llx.pal", hd_pack_dir(), (unsigned long long)hash);
     *ref = malloc(256);
     FILE *f = fopen(path, "rb");
@@ -283,19 +326,31 @@ static const char *fs_hd =
     "              sy.y * (sx.x * dk(vec2(ox.x, oy.y)) + sx.y * dk(vec2(ox.y, oy.y)));\n" \
     "    return c * (1.0 - m * smoothstep(0.3, 0.7, b / m));\n" \
     "}\n"
+// A layered stage's rim (rows rim.x to rim.y): the layer is drawn over the
+// other layer's pixels there too, from pic + rim.zw, and the one keyed only
+// where its art isn't clear, so the skyline is the art's, not the game's.
 static const char *fs_bd =
     "#version 120\n"
     "uniform sampler2D art, mask, src;\n"
-    "uniform float layer;\n"
+    "uniform float layer, other, keyed;\n"
+    "uniform vec4 rim;\n"
     "uniform vec2 size;\n"
     "varying vec2 tc, pic;\n"
     DARK
     "void main() {\n"
     "    vec2 n = floor(pic), at = (n + 0.5) / vec2(320.0, 240.0);\n"
-    "    if (abs(texture2D(mask, at).r * 255.0 - layer) > 0.5) discard;\n"
-    "    vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
-    "    vec2 from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
-    "    gl_FragColor = vec4(shadowed(less(texture2D(art, from / size).rgb)), 1.0);\n"
+    "    float m = texture2D(mask, at).r * 255.0;\n"
+    "    bool edge = n.y >= rim.x && n.y < rim.y && (abs(m - layer) < 0.5 || abs(m - other) < 0.5);\n"
+    "    vec2 from;\n"
+    "    if (edge) from = pic + rim.zw;\n"
+    "    else {\n"
+    "        if (abs(m - layer) > 0.5) discard;\n"
+    "        vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
+    "        from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
+    "    }\n"
+    "    vec4 c = texture2D(art, from / size);\n"
+    "    if (edge && keyed > 0.5 && c.a < 0.5) discard;\n"
+    "    gl_FragColor = vec4(shadowed(less(c.rgb)), 1.0);\n"
     "}\n";
 
 // A picture added to what is under it (blended by adding), where an HD layer
@@ -579,6 +634,59 @@ static bool screen_ready(void)
     return true;
 }
 
+/* A shaded floor's ramp, smoother: the game's colours have 5 bits, so a
+   gentle ramp repeats each value for a few shades, then steps, and the
+   floor shows bands. Each step goes evenly from one value to the next over
+   RAMP_SOFT of the shorter run either side (at least a shade, as the
+   texture's filtering gave), leaving the middle of each run as it was: at
+   1 a steady ramp would be a straight line, at 0 the game's steps. A ramp
+   ends where a colour jumps (the table goes on with other colours). */
+#ifndef RAMP_SOFT
+#define RAMP_SOFT 0.5f
+#endif
+static float ramp_soft = RAMP_SOFT;
+
+static float step_half(int a, int b)
+{
+    float h = ramp_soft * (float)(a < b ? a : b) * 0.5f;
+    return h > 0.5f ? h : 0.5f;
+}
+
+static void smooth_ramp(const uint16_t *c, int n, uint8_t (*out)[4])
+{
+    for (int s = 0, e; s < n; s = e) {
+        for (e = s + 1; e < n; e++) {
+            bool jump = false;
+            for (int ch = 0; ch < 3; ch++) jump |= abs((c[e] >> 5 * ch & 31) - (c[e - 1] >> 5 * ch & 31)) > 2;
+            if (jump) break;
+        }
+        for (int ch = 0; ch < 3; ch++) {
+            int start[256], len[256], nr = 0;
+            float val[256];
+            for (int k = s, r; k < e; k = r) {
+                int v = c[k] >> 5 * ch & 31;
+                r = k + 1;
+                while (r < e && (c[r] >> 5 * ch & 31) == v) r++;
+                start[nr] = k; len[nr] = r - k; val[nr++] = v * 255.0f / 31;
+            }
+            for (int i = 0; i < nr; i++)
+                for (int k = start[i]; k < start[i] + len[i]; k++) {
+                    float v = val[i];
+                    if (i > 0) {                    // the step into this run
+                        float b = start[i] - 0.5f, h = step_half(len[i - 1], len[i]);
+                        if (k < b + h) v = val[i - 1] + (val[i] - val[i - 1]) * (k - (b - h)) / (2 * h);
+                    }
+                    if (i + 1 < nr) {               // and out of it
+                        float b = start[i + 1] - 0.5f, h = step_half(len[i], len[i + 1]);
+                        if (k > b - h) v = val[i] + (val[i + 1] - val[i]) * (k - (b - h)) / (2 * h);
+                    }
+                    out[k][ch] = (uint8_t)(v + 0.5f);
+                }
+        }
+        for (int k = s; k < e; k++) out[k][3] = 255;
+    }
+}
+
 // The floor pieces' rows, 6 columns a layer: where each is in the texture,
 // and its edges. Rows a piece doesn't have take the nearest that it does,
 // for the mean between rows at its top and bottom.
@@ -610,11 +718,7 @@ static void upload_rows(void)
     bool any = false;
     for (int i = 0; i < nbd; i++) {
         if (!bd_ready[i] || bds[i].kind != HD_SHADE) continue;
-        for (int k = 0; k < bds[i].ramp_n; k++) {
-            uint16_t c = bds[i].ramp_at[k];
-            for (int ch = 0; ch < 3; ch++) ramps[i][k][ch] = (uint8_t)(((c >> 5 * ch & 31) * 255 + 15) / 31);
-            ramps[i][k][3] = 255;
-        }
+        smooth_ramp(bds[i].ramp_at, bds[i].ramp_n, ramps[i]);
         any = true;
     }
     if (any) {
@@ -747,6 +851,12 @@ static void draw_layer(int i, bool edges)
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
         p_glUniform2f(p_glGetUniformLocation(pr, "size"), (GLfloat)b->width, (GLfloat)b->rows);
+    }
+    if (pr == prog_bd) {
+        bool rim = b->rim_y1 > b->rim_y0;
+        p_glUniform4f(p_glGetUniformLocation(pr, "rim"), (GLfloat)b->rim_y0, (GLfloat)b->rim_y1, b->rim_at[0], b->rim_at[1]);
+        p_glUniform1f(p_glGetUniformLocation(pr, "other"), rim ? (GLfloat)b->rim_with : -1.0f);
+        p_glUniform1f(p_glGetUniformLocation(pr, "keyed"), rim && b->keyed ? 1.0f : 0.0f);
     }
     GLfloat x0 = (GLfloat)b->x0, x1 = (GLfloat)b->x1;
     if (b->kind != HD_PICTURE) {

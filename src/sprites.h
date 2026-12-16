@@ -116,6 +116,10 @@ typedef struct {
     // framebuffer after)
     bool still, add;
     int x0, y0;
+    // A layered stage's rim (rim_y1 > rim_y0): rows rim_y0 .. rim_y1 - 1,
+    // where the second picture's skyline is drawn over the first. In them
+    // picture k is at the screen pixel + rim_at[k], whichever one shows.
+    int rim_y0, rim_y1, rim_at[2][2];
 } bgframe_draw_t;
 
 typedef void (*bgframe_watch_fn)(const bgframe_draw_t *d);
@@ -216,6 +220,12 @@ bool fbsubs_watch(fbsub_watch_fn fn);
 // fbcopy), before it is.
 typedef void (*fbcopy_watch_fn)(int buffer, const uint16_t *px);
 bool fbcopies_watch(fbcopy_watch_fn fn);
+
+// A line along a polygon's edge that the game softens once the floor is
+// drawn (profile edges), blending each pixel with its neighbour: the
+// rectangle it may change.
+typedef void (*edge_watch_fn)(int buffer, int x0, int y0, int x1, int y1);
+bool edges_watch(edge_watch_fn fn);
 
 // Call fn at every call of the blitter, before it draws. False if the
 // profile doesn't know the blitter. Watchers only read.
