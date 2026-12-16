@@ -82,24 +82,26 @@ static void quad(int list, double cx, double cy, double ax, double ay, double bx
    of the camera's move (parallax), and looks 1/z as big and as fast. Those
    in front of the fighters (z < 1) are drawn after them, larger and
    softer, as if out of focus. They wrap round a span a little wider than
-   the picture as the camera moves. */
-typedef struct { int count; double front; double zfar; } kind_t;
+   the picture as the camera moves. `subtle` is the share of them (%) drawn
+   when the setting is subtle: rain's long streaks fill the picture fastest,
+   so it keeps fewer. */
+typedef struct { int count; double front; double zfar; int subtle; } kind_t;
 static const kind_t kinds[] = {
-    [LIFE_SNOW] = { 700, 0.12, 3.0 },
-    [LIFE_RAIN] = { 900, 0.15, 5.0 },
-    [LIFE_EMBERS] = { 300, 0.15, 2.5 },
-    [LIFE_DUST] = { 300, 0.08, 2.2 },
-    [LIFE_ASH] = { 260, 0.12, 2.5 },
-    [LIFE_SPARKS] = { 160, 0.10, 2.0 },
-    [LIFE_PETALS] = { 200, 0.15, 2.2 },
-    [LIFE_FIREFLIES] = { 60, 0.10, 2.5 },
+    [LIFE_SNOW] = { 700, 0.12, 3.0, 50 },
+    [LIFE_RAIN] = { 900, 0.15, 5.0, 25 },
+    [LIFE_EMBERS] = { 300, 0.15, 2.5, 50 },
+    [LIFE_DUST] = { 300, 0.08, 2.2, 50 },
+    [LIFE_ASH] = { 260, 0.12, 2.5, 50 },
+    [LIFE_SPARKS] = { 160, 0.10, 2.0, 50 },
+    [LIFE_PETALS] = { 200, 0.15, 2.2, 50 },
+    [LIFE_FIREFLIES] = { 60, 0.10, 2.5, 50 },
 };
 
 static void particles(const stage_life_t *s, int kind, int amount, uint32_t seed)
 {
     const kind_t *K = &kinds[kind];
     int n = K->count * amount / 100;
-    if (cfg.stage_life == 1) n /= 2;
+    if (cfg.stage_life == 1) n = n * K->subtle / 100;
     const double t = F->t, cam = F->cam, wind = s->wind, mx = 48, my = 24, W = 320 + 2 * mx, H = 240 + 2 * my;
     for (int i = 0; i < n; i++) {
         uint32_t id = seed + (uint32_t)i;
