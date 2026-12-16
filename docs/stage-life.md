@@ -16,7 +16,7 @@ Menu → Graphics → **Stage life**:
 
 | Setting | Values |
 |---|---|
-| `video.stage_life` | `off` (default), `subtle` (half the particles, thinner air), `strong` |
+| `video.stage_life` | `off` (default), `subtle` (half the particles and a quarter of the rain, thinner air), `strong` |
 
 It is kept in `ki1.ini` / `ki2.ini`, and can be given for one session on
 the command line, e.g. `--set video.stage_life=strong`. It shows only in a
