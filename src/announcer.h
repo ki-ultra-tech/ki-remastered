@@ -20,8 +20,12 @@ bool announcer_on(void);
 // pack's line for it is already playing; else the line to play instead.
 int announcer_call(uint16_t sound);
 
-// After each frame: combo names the game shows but doesn't say (KI2).
+// After each frame: combo names the game shows but doesn't say (KI2), and
+// Show no mercy as a fighter goes into danger.
 void announcer_frame(void);
+// After a state is loaded (sound_state): whether a fighter was in danger
+// then, so going into danger is told from being in it.
+void announcer_loaded(void);
 
 // For the names shown on screen (words.h). A line by its file name without
 // .wav ("killer"), -1 if there is none; and a line's name.

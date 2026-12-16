@@ -12,14 +12,15 @@
 
 // The lines, by file name (<name>.wav). The arcade's names come first, in
 // the order of the games' calls for 3 to 12+ hits; then the 2013 game's,
-// and Holy Shit, for combos of 50 hits or more.
+// and Holy Shit, for combos of 50 hits or more; Show no mercy, for a
+// fighter in danger.
 enum { L_TRIPLE, L_SUPER, L_HYPER, L_BRUTAL, L_MASTER, L_AWESOME, L_BLASTER, L_MONSTER, L_KING, L_KILLER,
        L_QUAD, L_SOLID, L_EXTREME, L_INSANE, L_BEASTLY, L_CRAZY, L_GODLIKE, L_HOLY,
-       L_ULTRA, L_BREAKER, NLINES };
+       L_ULTRA, L_BREAKER, L_MERCY, NLINES };
 static const char *const line_names[NLINES] = {
     "triple", "super", "hyper", "brutal", "master", "awesome", "blaster", "monster", "king", "killer",
     "quad", "solid", "extreme", "insane", "beastly", "crazy", "godlike", "holy-shit",
-    "ultra", "combo-breaker",
+    "ultra", "combo-breaker", "show-no-mercy",
 };
 
 // Names by hit count, each from `hits` up to the next. The 2013 game's
@@ -183,6 +184,7 @@ static int call_of(int line)
     case L_EXTREME: return L_MONSTER;           // 10
     case L_INSANE: case L_BEASTLY: case L_CRAZY: case L_GODLIKE: case L_HOLY:
         return L_KILLER;                        // past 15: said where the game says Killer
+    case L_MERCY:   return L_KILLER;            // no call of the game's: as loud as its loudest name
     case L_ULTRA:   return 10;
     case L_BREAKER: return 11;
     default:        return line;                // Triple to Killer: calls 0-9
@@ -316,18 +318,47 @@ int announcer_call(uint16_t sound)
     return say(name_for(k, hits), k, true);
 }
 
-static bool game_muted(void)
+static bool sound_muted(void)
 {
     for (int i = 0; i < 2; i++)
         if (game.sound_mute[i] && ram2[game.sound_mute[i]]) return true;
-    return game.combo_quiet && ram2[game.combo_quiet];
+    return false;
+}
+
+static bool game_muted(void) { return sound_muted() || (game.combo_quiet && ram2[game.combo_quiet]); }
+
+// Show no mercy: said as a fighter goes into danger (profile `danger`),
+// once the line the pack is saying, if any, has ended. The game keeps its
+// combo calls quiet then (combo_quiet), so only its own sound muting
+// counts.
+static bool danger_was, mercy_due;
+
+static bool in_danger(void) { return game.danger && ram2[game.danger]; }
+
+void announcer_loaded(void) { danger_was = in_danger(); }
+
+static void mercy(void)
+{
+    bool danger = in_danger();
+    if (danger && !danger_was) mercy_due = clips[L_MERCY].pcm != NULL;
+    danger_was = danger;
+    if (!danger) mercy_due = false;
+    if (!mercy_due) return;
+    int playing = sound_voice_playing();
+    if (playing == L_MERCY) mercy_due = false;              // a frame run again: already said
+    else if (playing < 0) {
+        mercy_due = false;
+        if (!sound_muted()) sound_voice_start(L_MERCY);
+    }
 }
 
 // The game calls a combo's name in the frame its countdown reaches
 // combo_call_at; the ones it has no line for (sound 0) are spoken here.
 void announcer_frame(void)
 {
-    if (!on || !game.combo_display) return;
+    if (!on) return;
+    mercy();
+    if (!game.combo_display) return;
     for (int p = 0; p < 2; p++) {
         const uint8_t *c = &ram2[game.combo_display + 2u * p];
         int hits = c[1];

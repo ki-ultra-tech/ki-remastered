@@ -108,6 +108,12 @@ typedef struct {
     // KI2_POKE and logging the calls (KI2_HOOK_LOG, KI2_LOG_SOUND).
     uint32_t combo_display, combo_hits, combo_quiet, combo_ultra, sound_mute[2];
     int combo_call_at;
+    // A byte that is nonzero while a fighter is in danger: the dazed state
+    // after the last bar empties, when the winner may finish them. Set a
+    // few frames after the hit that empties it, cleared when the fight
+    // ends; not on the first bar. The pack's Show no mercy is said as it
+    // is set (announcer.c).
+    uint32_t danger;
     uint16_t combo_sounds[12];
     // How loud the game's own line for each of those calls is at the factory
     // volume, in LUFS (ITU-R BS.1770, full scale being the sound board's
