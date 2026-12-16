@@ -73,6 +73,13 @@ typedef struct {
     bool before;                // HD_ADD: only over the layers drawn before it (a cloud)
     uint8_t sub[3];             // taken from each colour (0-31) after it was drawn (the danger flash)
     float darker;               // HD_FROZEN: 1 - how bright it is
+    // A layered stage's rim (sprites.h, bgframe_draw_t): in rows rim_y0 ..
+    // rim_y1 - 1 it is drawn over the layer rim_with's pixels too, from the
+    // screen pixel + rim_at; keyed: only where its art isn't clear (alpha:
+    // the sky above each column's first lit pixel)
+    int rim_y0, rim_y1, rim_with;
+    float rim_at[2];
+    bool keyed;
 } hd_backdrop_t;
 
 // Start watching, with the art in pack_dir. False if the game's blitter

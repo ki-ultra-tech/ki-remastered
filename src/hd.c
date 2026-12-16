@@ -911,6 +911,18 @@ static void on_bgframe(const bgframe_draw_t *s)
         l->bd_src[2 * p] = s->src[2 * p];
         l->bd_src[2 * p + 1] = s->src[2 * p + 1];
     }
+    // a layered stage's rim: the sky under it all, its skyline drawn from
+    // the art over it (the game's edge steps from pixel to pixel)
+    if (s->rim_y1 > s->rim_y0 && s->npics == 2 && layer[0] > 0 && layer[1] > 0)
+        for (int k = 0; k < 2; k++) {
+            hd_backdrop_t *b = &l->b[layer[k] - 1];
+            b->rim_y0 = s->rim_y0; b->rim_y1 = s->rim_y1; b->rim_with = layer[1 - k];
+            b->rim_at[0] = (float)s->rim_at[k][0]; b->rim_at[1] = (float)s->rim_at[k][1];
+            b->keyed = k == 1;
+            b->x0 = 0; b->x1 = 320;
+            if (b->y0 > s->rim_y0) b->y0 = s->rim_y0;
+            if (b->y1 < s->rim_y1) b->y1 = s->rim_y1;
+        }
 }
 
 /* A side of a piece of the floor, as straight lines: where each row's first

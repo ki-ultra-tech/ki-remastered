@@ -72,6 +72,40 @@ static art_t *slot(uint64_t hash)
 }
 
 // The art and its palette from the pack; false if missing.
+/* A backdrop's alpha: clear in each column down to its first lit pixel,
+   as a layered stage's rim leaves the sky there (fs_bd, keyed), and partly
+   clear at the edge, so it falls between the art's pixels. Where the first
+   lit pixel is is the middle of the columns' round it, so a dark crack
+   doesn't let a thin line of sky through. */
+static int lit(const uint8_t *p) { int m = p[0] > p[1] ? p[0] : p[1]; return p[2] > m ? p[2] : m; }
+
+static void key_columns(uint8_t *rgba, int w, int h)
+{
+    enum { R = 4 };
+    int *top = malloc(sizeof *top * (size_t)w);
+    if (!top) return;
+    for (int x = 0; x < w; x++) {
+        int y = 0;
+        while (y < h && lit(rgba + 4 * ((size_t)y * w + x)) < 48) y++;
+        top[x] = y;
+    }
+    for (int x = 0; x < w; x++) {
+        int near[2 * R + 1], n = 0;
+        for (int k = x - R; k <= x + R; k++)
+            if (k >= 0 && k < w) {
+                int i = n++;
+                for (; i > 0 && near[i - 1] > top[k]; i--) near[i] = near[i - 1];
+                near[i] = top[k];
+            }
+        for (int y = 0; y < near[n / 2]; y++) {
+            uint8_t *p = rgba + 4 * ((size_t)y * w + x);
+            int m = lit(p);
+            p[3] = (uint8_t)(m <= 16 ? 0 : m >= 48 ? 255 : (m - 16) * 255 / 32);
+        }
+    }
+    free(top);
+}
+
 static bool load(uint64_t hash, bool backdrop, uint8_t **rgba, uint16_t **ref, int *w, int *h)
 {
     // a combo's name: made from its pixels (words.h)
@@ -82,7 +116,10 @@ static bool load(uint64_t hash, bool backdrop, uint8_t **rgba, uint16_t **ref, i
     int n;
     *rgba = stbi_load(path, w, h, &n, 4);
     *ref = NULL;
-    if (backdrop) return *rgba != NULL;
+    if (backdrop) {
+        if (*rgba) key_columns(*rgba, *w, *h);
+        return *rgba != NULL;
+    }
     snprintf(path, sizeof path, "%s/%016llx.pal", hd_pack_dir(), (unsigned long long)hash);
     *ref = malloc(256);
     FILE *f = fopen(path, "rb");
@@ -283,19 +320,31 @@ static const char *fs_hd =
     "              sy.y * (sx.x * dk(vec2(ox.x, oy.y)) + sx.y * dk(vec2(ox.y, oy.y)));\n" \
     "    return c * (1.0 - m * smoothstep(0.3, 0.7, b / m));\n" \
     "}\n"
+// A layered stage's rim (rows rim.x to rim.y): the layer is drawn over the
+// other layer's pixels there too, from pic + rim.zw, and the one keyed only
+// where its art isn't clear, so the skyline is the art's, not the game's.
 static const char *fs_bd =
     "#version 120\n"
     "uniform sampler2D art, mask, src;\n"
-    "uniform float layer;\n"
+    "uniform float layer, other, keyed;\n"
+    "uniform vec4 rim;\n"
     "uniform vec2 size;\n"
     "varying vec2 tc, pic;\n"
     DARK
     "void main() {\n"
     "    vec2 n = floor(pic), at = (n + 0.5) / vec2(320.0, 240.0);\n"
-    "    if (abs(texture2D(mask, at).r * 255.0 - layer) > 0.5) discard;\n"
-    "    vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
-    "    vec2 from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
-    "    gl_FragColor = vec4(shadowed(less(texture2D(art, from / size).rgb)), 1.0);\n"
+    "    float m = texture2D(mask, at).r * 255.0;\n"
+    "    bool edge = n.y >= rim.x && n.y < rim.y && (abs(m - layer) < 0.5 || abs(m - other) < 0.5);\n"
+    "    vec2 from;\n"
+    "    if (edge) from = pic + rim.zw;\n"
+    "    else {\n"
+    "        if (abs(m - layer) > 0.5) discard;\n"
+    "        vec4 s = floor(texture2D(src, at) * 255.0 + 0.5);\n"
+    "        from = vec2((s.r + s.g * 256.0) * 0.5, s.b + s.a * 256.0) + pic - n;\n"
+    "    }\n"
+    "    vec4 c = texture2D(art, from / size);\n"
+    "    if (edge && keyed > 0.5 && c.a < 0.5) discard;\n"
+    "    gl_FragColor = vec4(shadowed(less(c.rgb)), 1.0);\n"
     "}\n";
 
 // A picture added to what is under it (blended by adding), where an HD layer
@@ -796,6 +845,12 @@ static void draw_layer(int i, bool edges)
         p_glActiveTexture(GL_TEXTURE0);
         p_glBindTexture(GL_TEXTURE_2D, slot(b->hash)->art);
         p_glUniform2f(p_glGetUniformLocation(pr, "size"), (GLfloat)b->width, (GLfloat)b->rows);
+    }
+    if (pr == prog_bd) {
+        bool rim = b->rim_y1 > b->rim_y0;
+        p_glUniform4f(p_glGetUniformLocation(pr, "rim"), (GLfloat)b->rim_y0, (GLfloat)b->rim_y1, b->rim_at[0], b->rim_at[1]);
+        p_glUniform1f(p_glGetUniformLocation(pr, "other"), rim ? (GLfloat)b->rim_with : -1.0f);
+        p_glUniform1f(p_glGetUniformLocation(pr, "keyed"), rim && b->keyed ? 1.0f : 0.0f);
     }
     GLfloat x0 = (GLfloat)b->x0, x1 = (GLfloat)b->x1;
     if (b->kind != HD_PICTURE) {

@@ -149,6 +149,8 @@ const game_t game_ki1 = {
     .inset_copy = { 58, 39, 15, 0, 5, 6 },
     // the clouds drifting over the night rooftop (found the same way)
     .clouds = 0x88016694, .clouds_op = 0x00641821, .clouds_tab = 0x880359e8, .clouds_fb = 0x88040dc8,
+    // and the haze drifting over the canyon's river, which jumps into its loop
+    .clouds_at = 0x880166d8, .clouds_at_op = 0x32e80003,
     .bgvideo = 0x88030ac0, .bgvideo_op = 0x90636238, .bgvideo_ret = 0x8800ce20,
     .bgvideo_vars = { 0x885b1000 }, .bgvideo_format = BGVIDEO_BLOCKS,
     .movie = { 0x88031250, 0x880313fc }, .movie_op = { 0x1840002a, 0x1840002c },

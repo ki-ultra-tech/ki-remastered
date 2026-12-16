@@ -172,6 +172,11 @@ typedef struct {
     // (one for each x % 4, for 8-byte writes; each with a header of width,
     // rows and two zeros), and where the framebuffer's address is.
     uint32_t clouds, clouds_op, clouds_tab, clouds_fb;
+    // The same routine's adding loop where a stage jumps straight into it
+    // (KI1's canyon, its haze over the river): there v1 is the table, v0 the
+    // framebuffer, s7 and t8 whole pixels. Its address and the instruction
+    // there.
+    uint32_t clouds_at, clouds_at_op;
     // The decoder of the stages' background videos (sprites.c), which fills
     // a whole framebuffer: its address, the instruction 16 bytes in, where it
     // returns to, how the videos are made (BGVIDEO_*) and where the
