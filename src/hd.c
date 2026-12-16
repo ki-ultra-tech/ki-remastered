@@ -431,6 +431,21 @@ static void on_edge(int buffer, int x0, int y0, int x1, int y1)
 
 // Could the draw have written this pixel? Its shape, a little spread: what
 // else changed in its rectangle before the next draw was some other code's.
+/* A sprite drawn at under half its size: the blitter takes one of the
+   several pixels under each of the screen's, not always the middle one, so
+   any of them may be the one it drew (the canyon's distant birds, a tenth of
+   their size, otherwise left dots of the game's pixels round them). */
+static bool covers_shrunk(const draw_t *d, const index_t *ix, float u, float v, float fw, float fh)
+{
+    if (u + fw <= 0 || v + fh <= 0 || u >= ix->w || v >= ix->h) return false;
+    int x0 = u > 0 ? (int)u : 0, y0 = v > 0 ? (int)v : 0;
+    int x1 = u + fw < ix->w ? (int)ceilf(u + fw) : ix->w, y1 = v + fh < ix->h ? (int)ceilf(v + fh) : ix->h;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+            if (ix->px[y * ix->w + (d->mirrored ? ix->w - 1 - x : x)] != 255) return true;
+    return false;
+}
+
 static bool covers(const draw_t *d, const index_t *ix, int px, int py)
 {
     if (d->text) {                                  // a letter: its pixels, and its shadow's
@@ -441,7 +456,10 @@ static bool covers(const draw_t *d, const index_t *ix, int px, int py)
         return false;
     }
     if (d->pic) return px >= d->x0 && px < d->x1 && py >= d->y0 && py < d->y1;    // all of it
-    float u = (px + 0.5f - d->x0) * ix->w / (d->x1 - d->x0), v = (py + 0.5f - d->y0) * ix->h / (d->y1 - d->y0);
+    if (d->x1 <= d->x0 || d->y1 <= d->y0) return false;
+    float fw = ix->w / (d->x1 - d->x0), fh = ix->h / (d->y1 - d->y0);   // its pixels in one of the screen's
+    if (fw >= 2 || fh >= 2) return covers_shrunk(d, ix, (px - d->x0) * fw, (py - d->y0) * fh, fw, fh);
+    float u = (px + 0.5f - d->x0) * fw, v = (py + 0.5f - d->y0) * fh;
     if (u < 0 || v < 0 || u >= ix->w || v >= ix->h) return false;
     int x = (int)u, y = (int)v;
     if (d->mirrored) x = ix->w - 1 - x;

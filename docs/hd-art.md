@@ -86,7 +86,10 @@ The emulation is untouched. Read-only hooks (`hooks.h`) on the games'
 drawing routines record what each frame draws into its framebuffer:
 
 - the sprite blitter: every sprite, with its palette, position, scale and
-  drawing mode;
+  drawing mode. A sprite drawn at under half its size (the canyon's
+  distant birds, a tenth of theirs) takes one of the several pixels under
+  each of the screen's, so every screen pixel that has any of its pixels
+  under it counts as the sprite's;
 - the backdrop blitter, the stage-video decoder, and the floor's textured,
   flat and shaded polygons. A shaded polygon's colours come from a ramp
   in which each 5-bit colour is repeated for a few shades, so the game's
