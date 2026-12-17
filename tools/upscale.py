@@ -6,6 +6,7 @@
                      [--text-model NAME] [--text-height N]
                      [--blend-model NAME] [--blend W]
                      [--only-captured] [--limit N] [--backgrounds-only]
+    tools/upscale.py SPRITES PACK --fix-edges
 
 SPRITES is what `ultracombo --game ki1|ki2 --extract-sprites SPRITES` wrote:
 every sprite and palette on the disk image. --capture adds folders written
@@ -47,6 +48,12 @@ the scoreboard. --blend-model runs a second model over what --model does
 and mixes them, --blend of --model's (0.5): V2 half and half with
 4x-PixelPerfectV4 keeps its detail with fewer blotches. Factors above 4 run
 the AI at 4x and resize the rest.
+
+--fix-edges mends the sprites of a pack made before this tool left the
+game's edge smoothing out of their outlines, which left a see-through line
+just inside each sprite's edge, dashed down its sides: quick, as nothing is
+upscaled again. The sprites mended, and those made since, are listed in
+PACK/edges.txt.
 
 Needs numpy and Pillow (pip install numpy pillow). The pack is the game's
 art, remade: keep it on this machine, never commit or share it.
@@ -192,20 +199,35 @@ def render_glow(data):
     return img, np.full((h, w), 255, np.uint8)
 
 
-def render(data, pal):
-    """RGBA at the sprite's own size, the right way up (alpha: where it
-    draws), and how opaque each pixel is (the edge-smoothing blends)."""
-    (_, _, w, h), rows = sp.decode(data)
-    img = np.zeros((h, w, 4), np.uint8)
+def opacity_of(rows, w, h, sides=False):
+    """How opaque each pixel of a sprite is, at its own size: its blends (a
+    run's first or last pixel part see-through). Those at the sides of its
+    shape are the game's edge smoothing, which the upscaled outline does
+    itself: multiplied in, they made a see-through line just inside the
+    edge, dashed down the sides where blended rows alternate. So they are
+    left out, unless sides (as packs made before had them)."""
     opacity = np.full((h, w), 255, np.uint8)
     for y, (px, blend) in enumerate(rows):
         for x, (v, b) in enumerate(zip(px, blend)):
+            if v is None or not b:
+                continue
+            side = x == 0 or px[x - 1] is None or x == w - 1 or px[x + 1] is None
+            if sides or not side:
+                opacity[y, x] = int(b * 255)
+    return opacity
+
+
+def render(data, pal):
+    """RGBA at the sprite's own size, the right way up (alpha: where it
+    draws), and how opaque each pixel is (opacity_of)."""
+    (_, _, w, h), rows = sp.decode(data)
+    img = np.zeros((h, w, 4), np.uint8)
+    for y, (px, blend) in enumerate(rows):
+        for x, v in enumerate(px):
             if v is not None:
                 img[y, x, :3] = pal[v // 2]
                 img[y, x, 3] = 255
-                if b:
-                    opacity[y, x] = int(b * 255)
-    return img, opacity
+    return img, opacity_of(rows, w, h)
 
 
 def bleed(img):
@@ -232,6 +254,43 @@ def bleed(img):
 
 def resize(arr, size):
     return np.array(Image.fromarray(arr).resize(size, Image.LANCZOS))
+
+
+EDGES = 'edges.txt'
+
+
+def fix_edges(sprites, pack):
+    """The sprites of a pack made with the edge smoothing in their alpha
+    (opacity_of): taken out again, as it was put in (each pixel's alpha
+    divided by the smoothing's opacity there, resized as it was), and
+    nothing else changed. Each one done, or made since, is in PACK/edges.txt."""
+    path = os.path.join(pack, EDGES)
+    done = set(open(path).read().split()) if os.path.exists(path) else set()
+    order, _ = read_index(sprites)
+    todo = sorted({h for _, h, glow in order if not glow} - done)
+    todo = [h for h in todo if os.path.exists(os.path.join(pack, h + '.png'))]
+    fixed = 0
+    with open(path, 'a') as listed:
+        for i, h in enumerate(todo):
+            (_, _, w, hh), rows = sp.decode(open(os.path.join(sprites, 'sprite_%s.bin' % h), 'rb').read())
+            was, now = opacity_of(rows, w, hh, True), opacity_of(rows, w, hh)
+            if (was != now).any():
+                png = os.path.join(pack, h + '.png')
+                im = np.array(Image.open(png).convert('RGBA'))
+                size = (im.shape[1], im.shape[0])
+                o0 = np.array(Image.fromarray(was).resize(size, Image.BILINEAR), np.uint32)
+                o1 = np.array(Image.fromarray(now).resize(size, Image.BILINEAR), np.uint32)
+                a = im[..., 3].astype(np.uint32)
+                im[..., 3] = np.minimum((a * o1 + o0 // 2) // np.maximum(o0, 1), 255).astype(np.uint8)
+                # a new file in its place: a pack may share this one with another by a hard link
+                Image.fromarray(im, 'RGBA').save(png + '.new', format='PNG', compress_level=6)
+                os.replace(png + '.new', png)
+                fixed += 1
+            listed.write(h + '\n')
+            if (i + 1) % 500 == 0:
+                listed.flush()
+                print('\r%d / %d' % (i + 1, len(todo)), end='', flush=True)
+    print('\r%d sprites checked, %d mended' % (len(todo), fixed))
 
 
 def finish_alpha(a):
@@ -381,9 +440,13 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--batch', type=int, default=200)
     ap.add_argument('--backgrounds-only', action='store_true', help='only the backdrops and video frames (quick, after playing)')
+    ap.add_argument('--fix-edges', action='store_true', help="mend the sprites' edges in a pack made before 2026-12-17 (quick)")
     a = ap.parse_args()
 
     os.makedirs(a.pack, exist_ok=True)
+    if a.fix_edges:
+        fix_edges(a.sprites, a.pack)
+        return
     backdrops([a.sprites] + a.capture + [os.path.join(a.pack, d) for d in ('todo', 'src')], a.pack, a.upscaler, a.backdrop_model)
     if a.backgrounds_only:
         return
@@ -426,6 +489,7 @@ def main():
         return pal_cache[ph]
 
     done = 0
+    edges = open(os.path.join(a.pack, EDGES), 'a')
     for start in range(0, len(todo), a.batch):
         batch = todo[start:start + a.batch]
         rgb_in, alpha_in, opacity_in, sizes = {}, {}, {}, {}
@@ -461,8 +525,11 @@ def main():
             Image.fromarray(out, 'RGBA').save(os.path.join(a.pack, h + '.png'), optimize=False, compress_level=6)
             with open(os.path.join(a.pack, h + '.pal'), 'wb') as f:
                 f.write(palette(choice[h])[0])
+            edges.write(h + '\n')
+        edges.flush()
         done += len(batch)
         print('\r%d / %d' % (done, len(todo)), end='', flush=True)
+    edges.close()
     print()
 
 
