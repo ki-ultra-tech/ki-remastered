@@ -109,13 +109,18 @@ typedef struct {
     uint32_t combo_display, combo_hits, combo_quiet, combo_ultra, sound_mute[2];
     int combo_call_at;
     uint16_t combo_sounds[12];
-    // How loud the game's own line for each of those calls is at the factory
+    // The sound board's number for the announcer's "Danger", called as a
+    // fighter's last bar runs out (not the first) and they are left in
+    // danger; the pack's Show no mercy replaces it. 0: not known.
+    uint16_t danger_sound;
+    // How loud the game's own line for each of those calls, and for Danger
+    // (the last), is at the factory
     // volume, in LUFS (ITU-R BS.1770, full scale being the sound board's
     // 16-bit output), measured as announcer.c measures the pack's, on a run
     // with the line taken out subtracted from one with it. The pack's line
     // for a call is levelled to it; calls with no line of the game's get
     // the mean of the others. All 0 leaves the pack's lines as they are.
-    double announcer_loudness[12];
+    double announcer_loudness[13];
     // The names of combos on screen (words.h): the game draws each as one
     // picture from a bank, which starts combo_words_off bytes on from where
     // the RAM word at combo_words points, with the word combo_words_head,

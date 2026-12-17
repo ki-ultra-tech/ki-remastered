@@ -16,7 +16,7 @@ bool announcer_load(void);
 bool announcer_on(void);
 
 // The sound board was just sent `sound` (dcs.c). -1: not one of the
-// announcer's combo calls the pack replaces; ANNOUNCER_KEEP: it is, and the
+// announcer's calls the pack replaces (its combo calls, and Danger); ANNOUNCER_KEEP: it is, and the
 // pack's line for it is already playing; else the line to play instead.
 int announcer_call(uint16_t sound);
 

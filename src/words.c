@@ -135,7 +135,7 @@ static bool spell(entry_t *e, const char *name, const uint32_t *at, int n)
 {
     int x = 0, w = 0, h = 0;
     for (const char *c = name; *c; c++) {
-        const combo_letter_t *l = letter((char)toupper((unsigned char)*c));
+        const combo_letter_t *l = letter(*c == '-' ? ' ' : (char)toupper((unsigned char)*c));   // holy-shit: two words
         if (!l) return false;
         for (int k = 0; k < 6 && l->piece[k].x1; k++) {
             const letter_piece_t *q = &l->piece[k];

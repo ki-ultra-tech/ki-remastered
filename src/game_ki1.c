@@ -28,8 +28,9 @@ enum { W_TRIPLE, W_SUPER, W_HYPER, W_MASTER, W_MONSTER, W_BRUTAL, W_KING, W_BLAS
        W_KILLER, W_KILLER2 };
 
 // Letters cut from them to spell the 2013 game's names the game has no
-// picture of: column ranges of whole letters (each with its shadow), and
-// C, D and Z pieced together from parts of others. Q and X can't be.
+// picture of, and Holy Shit: column ranges of whole letters (each with its
+// shadow), and C, D and Z pieced together from parts of others. Q and X
+// can't be. A space is a gap the width of I.
 static const combo_letter_t ki1_letters[] = {
     { 'A', 18, { { W_MASTER, 22, 0, 39, 8, 1, 0 },             // not the M's dark side in column 21
                  { W_MASTER, 21, 8, 39, 13, 0, 8 } } },
@@ -41,6 +42,7 @@ static const combo_letter_t ki1_letters[] = {
                  { W_BRUTAL, 0, 3, 4, 9, 0, 3 }, { W_BRUTAL, 0, 9, 6, 13, 0, 9 }, { W_AWESOME, 87, 0, 98, 13, 6, 0 } } },
     { 'E', 16, { { W_KILLER, 54, 0, 70, 13, 0, 0 } } },
     { 'G', 19, { { W_KING, 43, 0, 62, 13, 0, 0 } } },
+    { 'H', 18, { { W_HYPER, 0, 0, 17, 1, 0, 0 }, { W_HYPER, 0, 1, 18, 13, 0, 1 } } },  // not the Y's corner
     { 'I', 8,  { { W_KILLER, 18, 0, 25, 13, 1, 0 } } },       // not the tip of the K's arm
     { 'K', 17, { { W_KILLER, 0, 0, 17, 13, 0, 0 } } },
     { 'L', 15, { { W_KILLER, 25, 0, 40, 13, 0, 0 } } },
@@ -50,6 +52,7 @@ static const combo_letter_t ki1_letters[] = {
     { 'S', 17, { { W_MASTER, 39, 0, 56, 13, 0, 0 } } },
     { 'T', 16, { { W_MASTER, 56, 0, 72, 13, 0, 0 } } },
     { 'Y', 18, { { W_HYPER, 18, 1, 35, 13, 1, 1 }, { W_HYPER, 17, 0, 34, 1, 0, 0 } } },   // not P's corner or H's dark side
+    { ' ', 8,  { { 0 } } },
     { 'Z', 16, { { W_KILLER, 54, 0, 70, 2, 0, 0 },          // E's top arm, K's arm twice down, L's foot
                  { W_KILLER, 58, 2, 69, 4, 2, 2 }, { W_KILLER, 6, 0, 17, 4, 5, 2 }, { W_KILLER, 7, 1, 17, 4, 0, 6 },
                  { W_KILLER, 25, 9, 40, 13, 0, 9 } } },
@@ -124,7 +127,11 @@ const game_t game_ki1 = {
     .combo_display = 0x87b60, .combo_hits = 0x87b39, .combo_quiet = 0x88524, .combo_ultra = 0x89f12,
     .sound_mute = { 0x8f5e2, 0x86244 }, .combo_call_at = 136,
     .combo_sounds = { 0x14d6, 0x14d9, 0x14da, 0x14e0, 0x14dc, 0x14e6, 0x14e4, 0x14dd, 0x14e2, 0x14e8, 0x14ea, 0x14ee },
-    .announcer_loudness = { -34.3, -33.2, -34.1, -32.1, -34.4, -32.9, -32.8, -31.5, -32.2, -32.4, -31.5, -33.1 },
+    .announcer_loudness = { -34.3, -33.2, -34.1, -32.1, -34.4, -32.9, -32.8, -31.5, -32.2, -32.4, -31.5, -33.1, -36.4 },
+    // Danger: called only on the last bar, the frame before the danger flash
+    // starts; heard in play as the bar ran out (1508, a few seconds later
+    // as the loser falls, isn't it) (v1.5d)
+    .danger_sound = 0x158e,
     // the names' pictures, found by following the draw of KILLER at 12 hits
     // back from the blitter (v1.5d): the bank holds ULTRA, BREAKER! and
     // more after them

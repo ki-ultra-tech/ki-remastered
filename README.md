@@ -378,7 +378,9 @@ in `gamecontrollerdb.txt` beside the program.
   It applies straight away; in netplay the host's choice applies to both.
 - **Combo announcer**: Original, or a voice pack of your own WAV files that
   adds the 2013 game's names for long combos (Insane, Beastly, Crazy,
-  Godlike) to the game's own lines, or replaces them: see
+  Godlike) and Holy Shit from 50 hits to the game's own lines, or replaces
+  them, and in UltraCombo can say Show no mercy in place of Danger when a
+  fighter is left dazed: see
   [docs/announcer-voice-pack.md](docs/announcer-voice-pack.md).
 - Volume, mute or pause in the background, auto-coin (UltraCombo 2),
   run-ahead and rewind.
