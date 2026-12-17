@@ -19,6 +19,7 @@
 #define MAX_DRAWS 250               // the cover map holds orders up to 254
 #define POOL (4u << 20)             // snapshot pixels per list
 #define MAX_BACKDROPS HD_MAX_LAYERS
+#define BURIED 16                   // stills put over a list's draws
 
 typedef struct {
     uint64_t hash;
@@ -55,6 +56,11 @@ typedef struct {
     uint8_t *added;                 // 1 + the cloud added last to a backdrop's pixel, 0 none
     int32_t (*rows)[240][6];        // a floor piece's: where each row is in its texture, its edges
     uint16_t (*ramp)[256];          // a shaded one's colours
+    // stills put over what it drew (the VS screen's movies over the
+    // portraits the game still draws under them): in each rectangle, draws
+    // 0 .. n - 1 are gone
+    struct { int x0, y0, x1, y1, n; } buried[BURIED];
+    int nburied;
 } list_t;
 
 static list_t lists[2], shown;
@@ -453,7 +459,7 @@ static list_t *begin(int b)
 {
     list_t *l = &lists[b];
     if (l->presented) {
-        l->n = 0; l->used = 0; l->nb = 0;
+        l->n = 0; l->used = 0; l->nb = 0; l->nburied = 0;
         l->presented = l->full = false;
         memset(l->bd_layer, 0, 320 * 240);
         memset(l->added, 0, 320 * 240);
@@ -932,6 +938,30 @@ static void want_art(const bg_picture_t *pic)
     fclose(f);
 }
 
+/* A still put over what the list has drawn (each frame of the VS screen's
+   movies over the ladder's portraits, which the game still draws under
+   them): those draws are gone in its rectangle. Their pixels there are
+   made as they were before each drew, so nothing there is theirs: not
+   erased, not covering. The last one's are only taken now, over the still;
+   outside it, they are as it left them. */
+static void bury(list_t *l, int b, int x0, int y0, int w, int rows)
+{
+    if (!l->n) return;
+    take_after(l, b);
+    for (int i = 0; i < l->n; i++) {
+        const draw_t *d = &l->d[i];
+        if (d->after == NONE) continue;
+        int xa = clampi(x0 - d->rx, 0, d->rw), xb = clampi(x0 + w - d->rx, 0, d->rw);
+        int ya = clampi(y0 - d->ry, 0, d->rh), yb = clampi(y0 + rows - d->ry, 0, d->rh);
+        for (int y = ya; y < yb && xb > xa; y++)
+            memcpy(&l->pool[d->after + (uint32_t)(y * d->rw + xa)], &l->pool[d->under + (uint32_t)(y * d->rw + xa)], 2 * (size_t)(xb - xa));
+    }
+    if (l->nburied == BURIED) return;
+    l->buried[l->nburied].x0 = x0; l->buried[l->nburied].y0 = y0;
+    l->buried[l->nburied].x1 = x0 + w; l->buried[l->nburied].y1 = y0 + rows;
+    l->buried[l->nburied++].n = l->n;
+}
+
 static void on_bgframe(const bgframe_draw_t *s)
 {
     for (int k = 0; k < s->npics; k++) want_art(&s->pic[k]);
@@ -959,6 +989,7 @@ static void on_bgframe(const bgframe_draw_t *s)
     }
     if (s->still) {
         const bg_picture_t *pic = &s->pic[0];
+        bury(l, s->buffer, s->x0, s->y0, pic->width, pic->rows);
         still_t *st = stills[s->buffer], *m = NULL;
         for (int i = 0; i < ADDED && !m; i++)   // the one in the same place, else a free one
             if (st[i].has && st[i].x0 == s->x0 && st[i].y0 == s->y0 && st[i].w == pic->width && st[i].rows == pic->rows) m = &st[i];
@@ -1106,13 +1137,23 @@ typedef struct { bool has; draw_t d; uint16_t *px; uint32_t cap; } kept_t;
 static kept_t *kept;
 static uint32_t kept_px;
 
+// Draw i of a list has a still put over it, at least in part.
+static bool is_buried(const list_t *l, int i)
+{
+    const draw_t *d = &l->d[i];
+    for (int r = 0; r < l->nburied; r++)
+        if (i < l->buried[r].n && d->rx < l->buried[r].x1 && l->buried[r].x0 < d->rx + d->rw &&
+            d->ry < l->buried[r].y1 && l->buried[r].y0 < d->ry + d->rh) return true;
+    return false;
+}
+
 // A list's draws, as it's shown: kept, in place of any in the same place.
 static void keep_draws(const list_t *l, int b)
 {
     const uint16_t *fb = buffer_pixels(b);
     for (int i = 0; i < l->n; i++) {
         const draw_t *d = &l->d[i];
-        if (d->darkens || d->after == NONE || d->rw <= 0 || d->rh <= 0) continue;
+        if (d->darkens || d->after == NONE || d->rw <= 0 || d->rh <= 0 || is_buried(l, i)) continue;
         kept_t *k = NULL, *free_one = NULL;
         for (int j = 0; j < KEPT && !k; j++) {
             const draw_t *o = &kept[j].d;
@@ -1171,6 +1212,7 @@ static void put_kept(int b)
     }
     if (!m) return;
     memmove(&shown.d[m], shown.d, sizeof shown.d[0] * (size_t)shown.n);
+    for (int r = 0; r < shown.nburied; r++) shown.buried[r].n += m;     // they were drawn before
     for (int i = 0; i < m; i++) {
         const kept_t *k = &kept[add[i]];
         uint32_t sz = (uint32_t)(k->d.rw * k->d.rh);
@@ -1190,7 +1232,7 @@ void hd_vblank(int b)
     list_t *l = &lists[b];
     if (l->presented) {                             // nothing new drawn into it
         if (shown_buffer != b) {                    // and it isn't what was shown: unknown,
-            shown.n = shown.nb = 0;                 // but for a movie's frame still there
+            shown.n = shown.nb = shown.nburied = 0; // but for a movie's frame still there
             shown.used = 0;
             memset(shown.bd_layer, 0, 320 * 240);
             memset(shown.added, 0, 320 * 240);
@@ -1210,6 +1252,8 @@ void hd_vblank(int b)
     shown.used = l->used;
     shown.nb = l->nb;
     memcpy(shown.b, l->b, sizeof l->b);
+    shown.nburied = l->full ? 0 : l->nburied;
+    memcpy(shown.buried, l->buried, sizeof l->buried);
     memcpy(shown.bd, l->bd, 320 * 240 * 2);
     memcpy(shown.bd_layer, l->bd_layer, 320 * 240);
     memcpy(shown.bd_src, l->bd_src, 320 * 240 * 4);
@@ -1366,6 +1410,14 @@ static void cover_map(uint8_t *cover, uint8_t *last, int n, const bool *hd, cons
         const draw_t *d = &shown.d[last[p] - 1];
         int x = p % 320 - d->rx, y = p / 320 - d->ry;
         if (shown.pool[d->after + (uint32_t)(y * d->rw + x)] != f[p]) cover[p] = 255;
+    }
+    // a still put over the draws before it (whose art would show at the
+    // edges of what is drawn over the still: the VS screen's Vs)
+    for (int r = 0; r < shown.nburied; r++) {
+        int k = shown.buried[r].n < n ? shown.buried[r].n : n;
+        for (int y = shown.buried[r].y0; y < shown.buried[r].y1 && k; y++)
+            for (int x = shown.buried[r].x0; x < shown.buried[r].x1; x++)
+                if (cover[y * 320 + x] < k + 1) cover[y * 320 + x] = (uint8_t)(k + 1);
     }
 }
 

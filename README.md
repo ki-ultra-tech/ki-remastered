@@ -478,6 +478,13 @@ UltraSharp V2 keeps V2's detail and evens out its blotches.
 To remake part of a pack with another model, delete those PNGs and run it
 again.
 
+A pack made before 17 December 2026 has a see-through line just inside
+each sprite's edge, dashed down its sides (the game's own edge smoothing,
+which the upscaled outline doesn't need), most visible on the VS screen's
+Vs. `--fix-edges` mends it in minutes, without upscaling again:
+
+    python3 tools/upscale.py sprites-ki1 hd/ki1 --fix-edges
+
 The pack goes in `hd/ki1` or `hd/ki2` beside the program (in the data
 folder), and `hd_sprites = yes` in the `[video]` section turns it on. Each
 sprite keeps the game's colours as they change (fades, flashes, costumes).

@@ -37,6 +37,15 @@ different ones at different times, like the select screen's background
 and its lightning, has all of them loaded ahead (up to 4 each, 15 frames
 in all).
 
+The game smooths its sprites' sides by drawing each run's first and last
+pixel part see-through. The upscaled outline has smooth edges of its own,
+so `upscale.py` leaves that smoothing out of the art. Packs made before 17
+December 2026 have it, as a see-through line just inside each sprite's
+edge, dashed down its sides: `upscale.py SPRITES PACK --fix-edges` takes
+it out of the art already made, in minutes, without upscaling again. It
+lists the sprites mended, and those made since, in `PACK/edges.txt`, so
+running it again changes nothing.
+
 ### Your own art for a backdrop
 
 A stage's backdrop can be replaced with art of your own: write it over its
@@ -112,7 +121,10 @@ drawing routines record what each frame draws into its framebuffer:
   (Killer Instinct): each a small picture in its own colours, its frame
   included, put whole where the cursor is and half over the background
   elsewhere. Their art is made like a backdrop's, and drawn half see-through
-  where the game blends them;
+  where the game blends them. Killer Instinct keeps drawing the one-player
+  ladder's portraits all through the VS screen, under its two movies; a
+  movie's frame, or any whole picture, hides in HD what was drawn before
+  it where it goes;
 - on Killer Instinct's night rooftop, the routine that redraws the two
   billboards inside the sky's backdrop every frame (profile `insets`): an
   advert of 18 pictures, and the fight itself made small. The backdrop
