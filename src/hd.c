@@ -309,6 +309,10 @@ int hd_upcoming(uint64_t *hash, int *w, int *h, int max)
             const still_t *m = &stills[b][i];
             if (!m->has) continue;
             uint64_t at = m->hash, *next;
+            if (n < max) {                          // itself: it may be in the buffer not shown yet
+                hash[n] = at; w[n] = m->w; h[n] = m->rows;
+                n++;
+            }
             for (int k = 0; k < 12 && n < max && (next = chain_at(at, false)) && *next; k++) {
                 at = *next;
                 hash[n] = at; w[n] = m->w; h[n] = m->rows;
@@ -348,6 +352,24 @@ static void put_stills(list_t *l, int b)
         if (!m) return;
         put_still(l, m);
         last = m->seq;
+    }
+}
+
+// A still screen copied into this buffer by code that isn't watched after
+// the game began drawing into it (the legal screen's first showing): put in
+// when the buffer is shown, where its list has no pictures of its own.
+static void late_stills(list_t *l, int b)
+{
+    still_t *st = stills[b];
+    for (int i = 0; i < ADDED && !l->nb; i++) {
+        const still_t *o = &stills[!b][i];
+        if (!o->has || o->add || !still_there(o, b)) continue;
+        for (int k = 0; k < ADDED; k++)
+            if (!st[k].has) {
+                st[k] = *o;
+                put_still(l, &st[k]);
+                break;
+            }
     }
 }
 
@@ -667,6 +689,14 @@ static bool last_has;
 static uint64_t last_seq;
 static struct { uint64_t hash, seq; float darker; } frozen;
 
+// The picture shown has a layer of this kind.
+static bool shown_has(int kind)
+{
+    for (int i = 0; on && i < shown.nb; i++)
+        if (shown.b[i].kind == kind) return true;
+    return false;
+}
+
 // How much darker px is than last (0-1), if each colour of all but a few
 // pixels is that much darker, within a step; else 0.
 static float darker_than(const uint16_t *px, const uint16_t *last)
@@ -718,14 +748,37 @@ static void on_fbcopy(int buffer, const uint16_t *px)
     if (frozen.darker > 0) set_frozen(begin(buffer), px, frozen.darker, frozen.seq);
 }
 
+/* A movie's frame faded in from the last frame shown (sprites.h, fade: the
+   dissolve from one attract screen to the next): a layer of its own, the
+   HD frame of that picture over the others as much as the game takes of
+   it, if it is the last frame shown (last_pic, the last_seq'th). Its hash
+   is that number: the HD frame must be that one. The layers' pixels are
+   what the fade leaves, and what was drawn over them before shows as the
+   game has it. */
+static void on_fade(int buffer, const uint16_t *from, const uint16_t *after, float share)
+{
+    list_t *l = begin(buffer);
+    take_after(l, buffer);
+    if (!last_has || memcmp(from, last_pic, sizeof last_pic) || l->nb == MAX_BACKDROPS) return;
+    hd_backdrop_t *b = &l->b[l->nb++];
+    memset(b, 0, sizeof *b);
+    b->kind = HD_FADE;
+    b->layer = l->nb;
+    b->hash = last_seq;
+    b->share = share;
+    b->width = 320; b->rows = 240; b->x1 = 320; b->y1 = 240;
+    for (int p = 0; p < 320 * 240; p++)
+        if (l->bd_layer[p]) l->bd[p] = after[p];
+}
+
 // The buffer shown again with nothing new drawn into it, but changed: the
 // game darkens the last frame where it is before it copies it each frame.
 static void frozen_in_place(int b)
 {
     const uint16_t *px = buffer_pixels(b);
     float darker;
-    if (!game.fbcopy || !last_has || hd_frozen() || !memcmp(px, last_pic, sizeof last_pic) ||
-        (darker = darker_than(px, last_pic)) <= 0) return;
+    if (!game.fbcopy || !last_has || shown_has(HD_FROZEN) || shown_has(HD_FADE) ||
+        !memcmp(px, last_pic, sizeof last_pic) || (darker = darker_than(px, last_pic)) <= 0) return;
     set_frozen(&shown, px, darker, last_seq);
 }
 
@@ -1126,6 +1179,7 @@ void hd_vblank(int b)
     }
     soften(l, b);
     take_after(l, b);
+    late_stills(l, b);
     drawn_over(l, b);
     shown.n = l->full ? 0 : l->n;
     memcpy(shown.d, l->d, sizeof l->d[0] * (size_t)shown.n);
@@ -1147,7 +1201,9 @@ void hd_vblank(int b)
     }
     shown_buffer = b;
     l->presented = true;
-    if (!hd_frozen()) {                             // what a frozen frame may be made from
+    // what a frozen frame may be made from: not while the picture fades
+    // from the last one, whose HD frame it is drawn with
+    if (!shown_has(HD_FROZEN) && !shown_has(HD_FADE)) {
         memcpy(last_pic, buffer_pixels(b), sizeof last_pic);
         last_has = true;
         last_seq++;
@@ -1159,12 +1215,7 @@ uint64_t hd_keep_seq(void)
     return last_has && !hd_frozen() && !memcmp(video_base(), last_pic, sizeof last_pic) ? last_seq : 0;
 }
 
-bool hd_frozen(void)
-{
-    for (int i = 0; on && i < shown.nb; i++)
-        if (shown.b[i].kind == HD_FROZEN) return true;
-    return false;
-}
+bool hd_frozen(void) { return shown_has(HD_FROZEN); }
 
 bool hd_init(const char *pack_dir)
 {
@@ -1197,6 +1248,7 @@ bool hd_init(const char *pack_dir)
     if (on) clouds_watch(on_cloud);
     if (on) fbsubs_watch(on_fbsub);
     if (on) fbcopies_watch(on_fbcopy);
+    if (on) fades_watch(on_fade);
     if (on) edges_watch(on_edge);
     if (on && *pack) fprintf(stderr, "hd: sprites from %s\n", pack);
     return on;

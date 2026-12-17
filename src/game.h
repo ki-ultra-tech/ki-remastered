@@ -253,6 +253,13 @@ typedef struct {
     // darker, under their text): its address, the instruction 16 bytes in,
     // the picture and where the framebuffer's address is.
     uint32_t fbcopy, fbcopy_op, fbcopy_src, fbcopy_fb;
+    // A routine that fades a movie's first frames in from a saved picture
+    // (KI1's dissolve from one attract screen to the next), blending the
+    // framebuffer with it: a0 = 1 takes half of each colour from the
+    // picture, 2 a quarter, anything else three quarters. Its address, the
+    // instruction 16 bytes in, the picture and where the framebuffer's
+    // address is.
+    uint32_t fade, fade_op, fade_src, fade_fb;
     // The routines that soften the edges of the floor's polygons once they're
     // drawn, blending the pixels along a line with their neighbours (KI1's
     // castle roof: the red roof, the wall): their addresses, and the

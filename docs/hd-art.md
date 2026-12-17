@@ -29,9 +29,10 @@ committed or shipped.
    first time it's shown.
 
 Anything whose art isn't in the pack, or hasn't loaded yet, is drawn as
-before. Movies load their next frames ahead; the order of frames is learnt
-as they play and kept in the pack (`movies.txt`), so they are sharper from
-the second time on.
+before. A whole picture's art starts loading as soon as the game draws it,
+before it's shown. Movies load their next frames ahead; the order of
+frames is learnt as they play and kept in the pack (`movies.txt`), so they
+are sharper from the second time on.
 
 ### Your own art for a backdrop
 
@@ -145,6 +146,20 @@ pack at full resolution, in the game's order, so what the game drew over it
 still covers it. The palette at the time of the draw recolours the art, so
 fades, flashes and costumes still show.
 
+A whole picture stays in a buffer's list for as long as the buffer shows
+it, and goes into the other buffer's list too where the game copies it
+across by code that isn't watched (the legal screens). A copy made after
+the game began drawing into that buffer is found when the buffer is shown,
+so the first showing of Killer Instinct's legal screen is in HD too.
+
+Killer Instinct dissolves from one attract screen to the next: the next
+movie's first two frames are blended with a saved copy of the last frame
+shown, half and then a quarter of each colour (profile `fade`). The HD
+frame of that last picture is kept, as for the Game over screen, and drawn
+over the new frame's layers as much as the game takes of it, so the
+dissolve is in HD and a pack's own art fades out with it. If the copy
+isn't the last frame shown, those frames show as the game draws them.
+
 ### Combo names and other chrome
 
 Killer Instinct's combo names (Triple to Killer, Ultra, and the names an
@@ -199,7 +214,8 @@ game's palette like the pack's, so a fade still shows.
   before, as do the fighters' shadows on the canyon's bridge. So do the
   health bars, the castle roof's lightning flash, the castle's walls in
   the fly-in before each round there, and part of the victory movie's
-  last frame before the Winner screen.
+  last frame before the Winner screen. Its dissolves out of a demo fight
+  or a high-score table show as the game draws them.
 - Killer Instinct 2: the biographies' text, the high-score names and fades
   between screens are drawn as before. Its attract-mode pictures need a
   long upscaling run (about 2,500).

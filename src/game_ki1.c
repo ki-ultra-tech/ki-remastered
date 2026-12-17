@@ -169,6 +169,9 @@ const game_t game_ki1 = {
     // on the Game over screen (v1.5d)
     .fbsub = 0x8800153c, .fbsub_op = 0x00eb3825, .fbsub_mask = 0x8808852a, .fbsub_flip = 0x88086200,
     .fbcopy = 0x8802309c, .fbcopy_op = 0xdc860000, .fbcopy_src = 0x884a0000, .fbcopy_fb = 0x88040dc8,
+    // found by saving both framebuffers at each routine run while the legal
+    // screen dissolves into the coin (v1.5d)
+    .fade = 0x880230fc, .fade_op = 0x3c03884a, .fade_src = 0x884a0000, .fade_fb = 0x88040dc8,
     // found by recording which code wrote the castle roof's edge pixels (v1.5d)
     .edges = { 0x8801cf0c, 0x8801d28c }, .edges_op = 0x0154001a,
     .layers = 0x8800c744, .layers_op = 0x00063a40, .layers_sky = 0x8800c6f4, .layers_ret = 0x8800c70c,

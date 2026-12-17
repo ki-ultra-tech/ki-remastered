@@ -40,7 +40,7 @@ static size_t budget, resident;
 static uint64_t frame;
 static int uploads;
 
-static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_add, prog_copy, prog_text, prog_screen;
+static GLuint prog, prog_bd, prog_floor, prog_flat, prog_shade, prog_add, prog_copy, prog_text, prog_screen, prog_fade;
 static GLuint tex_cover, tex_pal, tex_pic, tex_mask, tex_src, tex_rows, tex_ramp, tex_dark;
 // The picture last drawn, for billboards that show the fight (HD_SCREEN):
 // its size, whether it is the HD frame (else the game's own picture, the
@@ -484,6 +484,19 @@ static const char *fs_screen =
     "    gl_FragColor = vec4(max(c / 9.0 - sub, 0.0) * (1.0 - darker), 1.0);\n"
     "}\n";
 
+// The HD frame a movie's first frames fade in from, kept like a frozen
+// one: over the layers wherever one shows, as much as the game takes of it.
+static const char *fs_fade =
+    "#version 120\n"
+    "uniform sampler2D art, mask;\n"
+    "uniform float share;\n"
+    "varying vec2 tc, pic;\n"
+    "void main() {\n"
+    "    if (texture2D(mask, (floor(pic) + 0.5) / vec2(320.0, 240.0)).r * 255.0 < 0.5) discard;\n"
+    "    vec2 q = pic / vec2(320.0, 240.0);\n"
+    "    gl_FragColor = vec4(texture2D(art, vec2(q.x, 1.0 - q.y)).rgb, share);\n"
+    "}\n";
+
 static const char *vs_copy =
     "#version 120\n"
     "attribute vec2 pos;\n"
@@ -535,7 +548,10 @@ bool hd_gl_init(void)
     if (!(prog = program(vs_hd, fs_hd)) || !(prog_bd = program(vs_hd, fs_bd)) || !(prog_floor = program(vs_hd, fs_floor)) ||
         !(prog_flat = program(vs_hd, fs_flat)) || !(prog_shade = program(vs_hd, fs_shade)) || !(prog_add = program(vs_hd, fs_add)) ||
         !(prog_copy = program(vs_copy, fs_copy)) || !(prog_text = program(vs_hd, fs_text)) ||
-        !(prog_screen = program(vs_hd, fs_screen))) return false;
+        !(prog_screen = program(vs_hd, fs_screen)) || !(prog_fade = program(vs_hd, fs_fade))) return false;
+    p_glUseProgram(prog_fade);
+    p_glUniform1i(p_glGetUniformLocation(prog_fade, "art"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_fade, "mask"), 2);
     p_glUseProgram(prog_screen);
     p_glUniform1i(p_glGetUniformLocation(prog_screen, "art"), 0);
     p_glUniform1i(p_glGetUniformLocation(prog_screen, "src"), 1);
@@ -740,15 +756,17 @@ bool hd_gl_prepare(uint32_t *picture)
     bool floors = false;
     screen_used = false;
     for (int i = 0; i < nbd; i++) {
-        // a frozen frame: from the HD frame of the picture it was made from
+        // a frozen frame or a fade: from the HD frame of the picture it was
+        // made from
+        bool kept = bds[i].kind == HD_FROZEN || bds[i].kind == HD_FADE;
         bd_ready[i] = bds[i].kind == HD_FLAT || bds[i].kind == HD_SHADE ||
-                      (bds[i].kind == HD_FROZEN ? last_w && last_seq == bds[i].hash :
+                      (kept ? last_w && last_seq == bds[i].hash :
                        bds[i].kind == HD_SCREEN ? screen_used || (screen_used = screen_ready()) :
                        ready_art(bds[i].hash, NULL, bds[i].width, bds[i].rows, bds[i].kind == HD_FLOOR));
         nready += bd_ready[i];
         floors |= bd_ready[i] && is_floor(bds[i].kind);
     }
-    keep = game.fbcopy && nready ? hd_keep_seq() : 0;
+    keep = (game.fbcopy || game.fade) && nready ? hd_keep_seq() : 0;
     if (!wait_load) {               // the next frames of a movie, ahead (after this
                                     // frame's, which come first)
         uint64_t next[48];
@@ -759,9 +777,11 @@ bool hd_gl_prepare(uint32_t *picture)
         fprintf(stderr, "hd: frame %llu, %d sprites and %d backdrops drawn in HD, %zu MB of art on the GPU\n",
                 (unsigned long long)frame, nitems, nready, resident >> 20);
     // a layer whose art isn't there yet shows as the game drew it: nothing
-    // else draws over it either
+    // else draws over it either; nor does any under a fade without its frame
+    bool lost = false;
+    for (int i = 0; i < nbd; i++) lost |= bds[i].kind == HD_FADE && !bd_ready[i];
     for (int p = 0; p < 320 * 240 && nready < nbd; p++)
-        if (bd_mask[p] && !bd_ready[bd_mask[p] - 1]) {
+        if (bd_mask[p] && (lost || !bd_ready[bd_mask[p] - 1])) {
             if (why) why[p] = HD_WHY_LAYER_NO_ART;
             bd_mask[p] = 0;
         }
@@ -891,6 +911,19 @@ static void draw_added(const hd_backdrop_t *b)
     p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
+static void draw_fade(const hd_backdrop_t *b)
+{
+    p_glUseProgram(prog_fade);
+    p_glEnable(GL_BLEND);
+    p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, tex_last);
+    p_glUniform1f(p_glGetUniformLocation(prog_fade, "share"), b->share);
+    static const GLfloat pos[8] = { 0, 240, 320, 240, 0, 0, 320, 0 };
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, pos);
+    p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
 static void draw_backdrops(void)
 {
     p_glActiveTexture(GL_TEXTURE3);
@@ -902,11 +935,13 @@ static void draw_backdrops(void)
     p_glDisableVertexAttribArray(1);
     p_glVertexAttrib4f(1, 0, 0, 0, 1);
     for (int i = 0; i < nbd; i++)
-        if (bd_ready[i] && bds[i].kind != HD_ADD) draw_layer(i, false);
+        if (bd_ready[i] && bds[i].kind != HD_ADD && bds[i].kind != HD_FADE) draw_layer(i, false);
     for (int i = 0; i < nbd; i++)                   // the floor's straight edges
         if (bd_ready[i] && is_floor(bds[i].kind)) draw_layer(i, true);
     for (int i = 0; i < nbd; i++)                   // pictures added over them
         if (bd_ready[i] && bds[i].kind == HD_ADD) draw_added(&bds[i]);
+    for (int i = 0; i < nbd; i++)                   // the picture they fade in from
+        if (bd_ready[i] && bds[i].kind == HD_FADE) draw_fade(&bds[i]);
     p_glDisable(GL_BLEND);
     p_glActiveTexture(GL_TEXTURE0);
 }
