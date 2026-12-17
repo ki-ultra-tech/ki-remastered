@@ -3,6 +3,8 @@ ultracombo
 /run/
 *.ppm
 *.png
+# the project's own logo; any other PNG may be made from the games
+!/docs/logo/*.png
 *.bin
 ki2.ini
 /screenshots/
