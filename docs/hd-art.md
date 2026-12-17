@@ -29,9 +29,10 @@ committed or shipped.
    first time it's shown.
 
 Anything whose art isn't in the pack, or hasn't loaded yet, is drawn as
-before. Movies load their next frames ahead; the order of frames is learnt
-as they play and kept in the pack (`movies.txt`), so they are sharper from
-the second time on.
+before. A whole picture's art starts loading as soon as the game draws it,
+before it's shown. Movies load their next frames ahead; the order of
+frames is learnt as they play and kept in the pack (`movies.txt`), so they
+are sharper from the second time on.
 
 ### Your own art for a backdrop
 

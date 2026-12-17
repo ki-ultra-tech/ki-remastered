@@ -309,6 +309,10 @@ int hd_upcoming(uint64_t *hash, int *w, int *h, int max)
             const still_t *m = &stills[b][i];
             if (!m->has) continue;
             uint64_t at = m->hash, *next;
+            if (n < max) {                          // itself: it may be in the buffer not shown yet
+                hash[n] = at; w[n] = m->w; h[n] = m->rows;
+                n++;
+            }
             for (int k = 0; k < 12 && n < max && (next = chain_at(at, false)) && *next; k++) {
                 at = *next;
                 hash[n] = at; w[n] = m->w; h[n] = m->rows;

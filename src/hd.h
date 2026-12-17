@@ -148,7 +148,8 @@ const char *hd_why_name(int why);
 void hd_explain(uint8_t *why);
 
 // The movies' frames likely to be shown next (their art: w x h), to load
-// ahead. Returns how many.
+// ahead: those drawn into either buffer and those that follow them. Returns
+// how many.
 int hd_upcoming(uint64_t *hash, int *w, int *h, int max);
 
 // The OpenGL side (hd_gl.c), used by video.c once its context exists.
