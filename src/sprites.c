@@ -1168,6 +1168,47 @@ bool fbcopies_watch(fbcopy_watch_fn fn)
     return nfc > 1 || hook_add(game.fbcopy, on_fbcopy, NULL);
 }
 
+/* A movie's frame faded in from a saved picture (profile fade), the
+   framebuffer at *fade_fb: each colour c of it and s of the picture made
+   (c >> 1) + (s >> 1) for a0 = 1, c - (c >> 2) + (s >> 2) for 2, else
+   s - (s >> 2) + (c >> 2), the top bit 0, c's or s's. Passed on with the
+   framebuffer as it will be, worked out as the routine does it. */
+static fade_watch_fn fd_watchers[MAX_WATCH];
+static int nfd;
+
+static uint16_t fade555(uint16_t c, uint16_t s, int a0)
+{
+    uint16_t v = a0 == 1 ? 0 : a0 == 2 ? (c & 0x8000) : (s & 0x8000);
+    for (int k = 0; k < 15; k += 5) {
+        int x = c >> k & 31, y = s >> k & 31;
+        int r = a0 == 1 ? (x >> 1) + (y >> 1) : a0 == 2 ? x - (x >> 2) + (y >> 2) : y - (y >> 2) + (x >> 2);
+        v |= (uint16_t)(r << k);
+    }
+    return v;
+}
+
+static void on_fade(uint32_t pc, bool link, const cpu_t *c, void *user)
+{
+    (void)pc; (void)link; (void)user;
+    uint32_t op, fb;
+    if (!hook_peek(game.fade + 16, &op, 4) || op != game.fade_op || !hook_peek(game.fade_fb, &fb, 4)) return;
+    fb &= 0x1fffffff;
+    if (fb != 0x30000 && fb != 0x58000) return;
+    static uint16_t from[320 * 240], after[320 * 240];
+    if (!hook_peek(game.fade_src, from, sizeof from) || !hook_peek(0x80000000u | fb, after, sizeof after)) return;
+    int a0 = (int)c->r[4];
+    for (int p = 0; p < 320 * 240; p++) after[p] = fade555(after[p], from[p], a0);
+    float share = a0 == 1 ? 0.5f : a0 == 2 ? 0.25f : 0.75f;
+    for (int i = 0; i < nfd; i++) fd_watchers[i](fb == 0x58000, from, after, share);
+}
+
+bool fades_watch(fade_watch_fn fn)
+{
+    if (!game.fade || nfd == MAX_WATCH) return false;
+    fd_watchers[nfd++] = fn;
+    return nfd > 1 || hook_add(game.fade, on_fade, NULL);
+}
+
 /* The routines that soften the floor's edges once its polygons are drawn
    (profile edges): along a line from (a0, a1) to (a2, a3), in pixels, rows
    a1 to a3, each pixel blended with the one beside it, or above or below

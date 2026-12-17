@@ -51,8 +51,10 @@ typedef struct {
 // screen[3] for the middle of its pixel (x, y). Or the HD frame shown
 // before the game froze the picture (HD_FROZEN: it copies that frame,
 // darker, over the whole screen each frame and draws text over it), darker
-// by darker.
-enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE, HD_ADD, HD_SCREEN, HD_FROZEN };
+// by darker. Or the HD frame shown before a movie's first frames faded in
+// from it (HD_FADE: the attract mode's dissolves), over the other layers
+// where any of them shows, as much as share.
+enum { HD_PICTURE, HD_FLOOR, HD_FLAT, HD_SHADE, HD_ADD, HD_SCREEN, HD_FROZEN, HD_FADE };
 typedef struct {
     uint64_t hash;              // the art (0 for HD_FLAT)
     int width, rows;
@@ -73,6 +75,7 @@ typedef struct {
     bool before;                // HD_ADD: only over the layers drawn before it (a cloud)
     uint8_t sub[3];             // taken from each colour (0-31) after it was drawn (the danger flash)
     float darker;               // HD_FROZEN: 1 - how bright it is
+    float share;                // HD_FADE: how much of each colour is its
     // A layered stage's rim (sprites.h, bgframe_draw_t): in rows rim_y0 ..
     // rim_y1 - 1 it is drawn over the layer rim_with's pixels too, from the
     // screen pixel + rim_at; keyed: only where its art isn't clear (alpha:
@@ -89,9 +92,10 @@ bool hd_init(const char *pack_dir);
 bool hd_enabled(void);          // drawing art from a pack
 bool hd_watching(void);         // the draws are watched (with or without art)
 bool hd_frozen(void);           // the picture shown is a frozen frame (HD_FROZEN)
-// The picture shown is one a frozen frame may be made from, as it was
-// drawn (not changed since: the game may darken it where it is first):
-// its number, which a frozen frame's hash names; else 0.
+// The picture shown is one a frozen frame may be made from, or the next
+// screen fade in from, as it was drawn (not changed since: the game may
+// darken it where it is first): its number, which a frozen frame's or a
+// fade's hash names; else 0.
 uint64_t hd_keep_seq(void);
 const char *hd_pack_dir(void);
 void hd_vblank(int buffer);     // mem.c: the picture of this buffer was taken

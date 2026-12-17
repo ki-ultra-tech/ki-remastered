@@ -221,6 +221,12 @@ bool fbsubs_watch(fbsub_watch_fn fn);
 typedef void (*fbcopy_watch_fn)(int buffer, const uint16_t *px);
 bool fbcopies_watch(fbcopy_watch_fn fn);
 
+// A movie's frame faded in from a saved picture (profile fade), before it
+// is: the picture (320x240), the framebuffer as it will be, and how much of
+// each colour comes from the picture (1/2, 1/4 or 3/4).
+typedef void (*fade_watch_fn)(int buffer, const uint16_t *from, const uint16_t *after, float share);
+bool fades_watch(fade_watch_fn fn);
+
 // A line along a polygon's edge that the game softens once the floor is
 // drawn (profile edges), blending each pixel with its neighbour: the
 // rectangle it may change.
