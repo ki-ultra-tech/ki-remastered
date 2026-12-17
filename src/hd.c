@@ -242,9 +242,12 @@ static bool still_there(const still_t *m, int b)
    each is shown for only a few frames: too soon for its art to load once
    it's seen. Which frame follows which, in the same place, is kept in
    PACK/movies.txt (learnt as they play), so the art of the next ones can
-   be loaded ahead. */
+   be loaded ahead. A picture can be followed by more than one: the select
+   screen's plain background by a flash or by the first of a lightning
+   strike, so each keeps every one seen after it (a few). */
 #define CHAIN 65536
-static struct { uint64_t hash, next; } chain[CHAIN];
+#define NEXTS 4
+static struct { uint64_t hash, next[NEXTS]; } chain[CHAIN];
 static FILE *chain_file;
 
 static uint64_t *chain_at(uint64_t hash, bool add)
@@ -253,7 +256,18 @@ static uint64_t *chain_at(uint64_t hash, bool add)
     for (int n = 0; n < CHAIN && chain[i].hash && chain[i].hash != hash; n++) i = (i + 1) & (CHAIN - 1);
     if (chain[i].hash != hash && (chain[i].hash || !add)) return NULL;     // not there, or full
     chain[i].hash = hash;
-    return &chain[i].next;
+    return chain[i].next;
+}
+
+// to among those that follow a picture (in the last place when they're all
+// taken); false if it was there already
+static bool chain_add(uint64_t *next, uint64_t to)
+{
+    int k = 0;
+    while (k < NEXTS - 1 && next[k] && next[k] != to) k++;
+    if (next[k] == to) return false;
+    next[k] = to;
+    return true;
 }
 
 static void chain_load(void)
@@ -265,7 +279,7 @@ static void chain_load(void)
     unsigned long long a, b;
     while (f && fscanf(f, "%llx %llx", &a, &b) == 2) {
         uint64_t *n = chain_at(a, true);
-        if (n) *n = b;
+        if (n) chain_add(n, b);
     }
     if (f) fclose(f);
 }
@@ -273,8 +287,7 @@ static void chain_load(void)
 static void chain_learn(uint64_t from, uint64_t to)
 {
     uint64_t *n = from && from != to && *pack ? chain_at(from, true) : NULL;
-    if (!n || *n == to) return;
-    *n = to;
+    if (!n || !chain_add(n, to)) return;
     if (!chain_file) {
         char path[1200];
         snprintf(path, sizeof path, "%s/movies.txt", pack);
@@ -301,23 +314,33 @@ static void chain_next(int x0, int y0, int w, int h, uint64_t hash)
     last[i].hash = hash;
 }
 
+static bool listed(const uint64_t *hash, int n, uint64_t h)
+{
+    for (int i = 0; i < n; i++)
+        if (hash[i] == h) return true;
+    return false;
+}
+
 int hd_upcoming(uint64_t *hash, int *w, int *h, int max)
 {
     int n = 0;
     for (int b = 0; b < 2; b++)
         for (int i = 0; i < ADDED; i++) {
             const still_t *m = &stills[b][i];
-            if (!m->has) continue;
-            uint64_t at = m->hash, *next;
-            if (n < max) {                          // itself: it may be in the buffer not shown yet
-                hash[n] = at; w[n] = m->w; h[n] = m->rows;
-                n++;
-            }
-            for (int k = 0; k < 12 && n < max && (next = chain_at(at, false)) && *next; k++) {
-                at = *next;
-                hash[n] = at; w[n] = m->w; h[n] = m->rows;
-                n++;
-            }
+            if (!m->has || n == max) continue;
+            int first = n, end = n + 16 < max ? n + 16 : max;
+            hash[n] = m->hash; w[n] = m->w; h[n] = m->rows;     // itself: it may be in the buffer not shown yet
+            n++;
+            // then what follows, nearest first, up to 12 frames on and 15 in all
+            for (int lo = first, hi = n, depth = 0; lo < hi && depth < 12; lo = hi, hi = n, depth++)
+                for (int j = lo; j < hi; j++) {
+                    const uint64_t *next = chain_at(hash[j], false);
+                    for (int k = 0; next && k < NEXTS && next[k] && n < end; k++)
+                        if (!listed(hash + first, n - first, next[k])) {
+                            hash[n] = next[k]; w[n] = m->w; h[n] = m->rows;
+                            n++;
+                        }
+                }
         }
     return n;
 }

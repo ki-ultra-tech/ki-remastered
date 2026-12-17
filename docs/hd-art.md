@@ -32,7 +32,10 @@ Anything whose art isn't in the pack, or hasn't loaded yet, is drawn as
 before. A whole picture's art starts loading as soon as the game draws it,
 before it's shown. Movies load their next frames ahead; the order of
 frames is learnt as they play and kept in the pack (`movies.txt`), so they
-are sharper from the second time on.
+are sharper from the second time on. A picture that is followed by
+different ones at different times, like the select screen's background
+and its lightning, has all of them loaded ahead (up to 4 each, 15 frames
+in all).
 
 ### Your own art for a backdrop
 
