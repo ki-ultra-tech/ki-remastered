@@ -351,6 +351,24 @@ static void put_stills(list_t *l, int b)
     }
 }
 
+// A still screen copied into this buffer by code that isn't watched after
+// the game began drawing into it (the legal screen's first showing): put in
+// when the buffer is shown, where its list has no pictures of its own.
+static void late_stills(list_t *l, int b)
+{
+    still_t *st = stills[b];
+    for (int i = 0; i < ADDED && !l->nb; i++) {
+        const still_t *o = &stills[!b][i];
+        if (!o->has || o->add || !still_there(o, b)) continue;
+        for (int k = 0; k < ADDED; k++)
+            if (!st[k].has) {
+                st[k] = *o;
+                put_still(l, &st[k]);
+                break;
+            }
+    }
+}
+
 // What a list drew over its buffer's stills.
 static void drawn_over(const list_t *l, int b)
 {
@@ -1126,6 +1144,7 @@ void hd_vblank(int b)
     }
     soften(l, b);
     take_after(l, b);
+    late_stills(l, b);
     drawn_over(l, b);
     shown.n = l->full ? 0 : l->n;
     memcpy(shown.d, l->d, sizeof l->d[0] * (size_t)shown.n);

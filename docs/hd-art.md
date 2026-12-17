@@ -145,6 +145,12 @@ pack at full resolution, in the game's order, so what the game drew over it
 still covers it. The palette at the time of the draw recolours the art, so
 fades, flashes and costumes still show.
 
+A whole picture stays in a buffer's list for as long as the buffer shows
+it, and goes into the other buffer's list too where the game copies it
+across by code that isn't watched (the legal screens). A copy made after
+the game began drawing into that buffer is found when the buffer is shown,
+so the first showing of Killer Instinct's legal screen is in HD too.
+
 ### Combo names and other chrome
 
 Killer Instinct's combo names (Triple to Killer, Ultra, and the names an
