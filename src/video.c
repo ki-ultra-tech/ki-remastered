@@ -48,6 +48,15 @@ static void sdl_present(const uint32_t *game, const uint32_t *overlay, int filte
     SDL_RenderPresent(ren);
 }
 
+// The textures still hold the last frame.
+static void sdl_repeat(void)
+{
+    SDL_RenderClear(ren);
+    SDL_RenderCopy(ren, ren_game, NULL, NULL);
+    SDL_RenderCopy(ren, ren_over, NULL, NULL);
+    SDL_RenderPresent(ren);
+}
+
 /* ---------------------------------------------------------------- */
 /* OpenGL                                                           */
 /* ---------------------------------------------------------------- */
@@ -57,14 +66,26 @@ GL_FUNCS(GL_DEFINE)
 
 static SDL_GLContext ctx;
 static GLuint tex_game, tex_over;
-static GLuint prog[NFILTERS], prog_over;
+static GLuint prog[NFILTERS], prog_over, prog_copy;
 static int last_filter = -1;
+// Each frame shown, kept for showing again (vsync at 120 Hz shows each twice)
+static bool keep;
+static GLuint tex_kept;
+static int kept_w, kept_h;      // 0: nothing kept
+static void keep_frame(int w, int h);
 
 static const char *vs_src =
     "#version 120\n"
     "attribute vec2 pos;\n"
     "varying vec2 uv;\n"
     "void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5); gl_Position = vec4(pos, 0.0, 1.0); }\n";
+
+// For a copy of the screen, which is bottom-up where the game's picture is top-down
+static const char *vs_copy =
+    "#version 120\n"
+    "attribute vec2 pos;\n"
+    "varying vec2 uv;\n"
+    "void main() { uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }\n";
 
 // Shared header: tex = source image, src = its size, dst = viewport size in pixels.
 #define FS_HEAD \
@@ -165,9 +186,9 @@ static GLuint compile(GLenum type, const char *src)
     return s;
 }
 
-static GLuint link(const char *fs_src)
+static GLuint link_with(const char *vs_text, const char *fs_src)
 {
-    GLuint vs = compile(GL_VERTEX_SHADER, vs_src), fs = compile(GL_FRAGMENT_SHADER, fs_src);
+    GLuint vs = compile(GL_VERTEX_SHADER, vs_text), fs = compile(GL_FRAGMENT_SHADER, fs_src);
     if (!vs || !fs) return 0;
     GLuint p = p_glCreateProgram();
     p_glAttachShader(p, vs);
@@ -188,6 +209,8 @@ static GLuint link(const char *fs_src)
     p_glUniform1i(p_glGetUniformLocation(p, "tex"), 0);
     return p;
 }
+
+static GLuint link(const char *fs_src) { return link_with(vs_src, fs_src); }
 
 static GLuint make_texture(void)
 {
@@ -216,6 +239,7 @@ static bool gl_init(void)
     const char *const fs[NFILTERS] = { fs_sharp, fs_smooth, fs_scanlines, fs_crt };
     for (int i = 0; i < NFILTERS; i++) if (!(prog[i] = link(fs[i]))) return false;
     if (!(prog_over = link(fs_overlay))) return false;
+    if (!(prog_copy = link_with(vs_copy, fs_overlay))) return false;
     tex_game = make_texture();
     tex_over = make_texture();
     p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -308,7 +332,50 @@ overlay:
     p_glEnable(GL_BLEND);
     p_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (keep) keep_frame(w, h);
     SDL_GL_SwapWindow(win);
+}
+
+// A copy of the finished frame on the GPU: showing it again costs one
+// full-screen draw, where drawing the frame again would redo the HD art.
+static void keep_frame(int w, int h)
+{
+    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    p_glActiveTexture(GL_TEXTURE0);
+    if (!tex_kept) {
+        p_glGenTextures(1, &tex_kept);
+        p_glBindTexture(GL_TEXTURE_2D, tex_kept);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    } else p_glBindTexture(GL_TEXTURE_2D, tex_kept);
+    if (w != kept_w || h != kept_h) {
+        p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+        kept_w = w;
+        kept_h = h;
+    }
+    p_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+}
+
+static bool gl_repeat(void)
+{
+    int w, h;
+    SDL_GL_GetDrawableSize(win, &w, &h);
+    if (!kept_w || w != kept_w || h != kept_h) return false;    // resized: draw it anew
+    static const GLfloat quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+    p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    p_glViewport(0, 0, w, h);
+    p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    p_glEnableVertexAttribArray(0);
+    p_glDisableVertexAttribArray(1);
+    p_glActiveTexture(GL_TEXTURE0);
+    p_glBindTexture(GL_TEXTURE_2D, tex_kept);
+    p_glUseProgram(prog_copy);
+    p_glDisable(GL_BLEND);
+    p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    SDL_GL_SwapWindow(win);
+    return true;
 }
 
 /* ---------------------------------------------------------------- */
@@ -338,6 +405,18 @@ void video_present(const uint32_t *game, const uint32_t *overlay, int filter, in
 }
 
 void video_hd_frame(void) { hd_frame = true; }
+
+void video_keep_frames(bool on)
+{
+    keep = on;
+    kept_w = kept_h = 0;
+}
+
+bool video_repeat(void)
+{
+    if (!use_gl) { sdl_repeat(); return true; }
+    return keep && gl_repeat();
+}
 
 bool video_open_offscreen(void)
 {

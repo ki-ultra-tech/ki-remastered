@@ -165,7 +165,7 @@
     },
     {
       "id": "ki2_pacing", "label": "Frame pacing", "group": "UltraCombo 2", "in": "ki2", "advanced": true,
-      "help": "The arcade ran at 58.96 Hz. Vsync is tear-free on 60 Hz screens but runs 1.7% fast. Audio keeps the arcade's speed. Automatic picks Vsync on 60 Hz screens.",
+      "help": "The arcade ran at 58.96 Hz. Vsync is tear-free and a steady 60 on 60 and 120 Hz screens but runs 1.7% fast. Audio keeps the arcade's speed. Automatic picks Vsync on 60 and 120 Hz screens.",
       "choices": [
         { "label": "Automatic", "set": { "video/pacing": "auto" } },
         { "label": "Vsync", "set": { "video/pacing": "vsync" } },
@@ -285,7 +285,7 @@
     },
     {
       "id": "ki1_pacing", "label": "Frame pacing", "group": "UltraCombo", "in": "ki1", "advanced": true,
-      "help": "The arcade ran at 58.96 Hz. Vsync is tear-free on 60 Hz screens but runs 1.7% fast. Audio keeps the arcade's speed. Automatic picks Vsync on 60 Hz screens.",
+      "help": "The arcade ran at 58.96 Hz. Vsync is tear-free and a steady 60 on 60 and 120 Hz screens but runs 1.7% fast. Audio keeps the arcade's speed. Automatic picks Vsync on 60 and 120 Hz screens.",
       "choices": [
         { "label": "Automatic", "set": { "video/pacing": "auto" } },
         { "label": "Vsync", "set": { "video/pacing": "vsync" } },

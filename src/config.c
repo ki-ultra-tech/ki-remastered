@@ -106,8 +106,8 @@ static void build_table(void)
     add("video", "stage_life", T_ENUM, &cfg.stage_life, "off",
         "off (as the arcade), subtle, strong: weather and air over the stages (snow, rain, embers, mist), in depth layers that move with the camera", effect_names);
     add("video", "pacing", T_ENUM, &cfg.pacing, "auto",
-        "audio: original 58.96 Hz timed by the sound card; vsync: tear-free, one frame per refresh on"
-        " ~60 Hz displays (smooth, game runs 1.7% fast), timed by the clock on others; auto: vsync on ~60 Hz displays, else audio",
+        "audio: original 58.96 Hz timed by the sound card; vsync: tear-free, 60 frames a second on ~60 Hz displays"
+        " and 120/180/240 Hz (smooth, game runs 1.7% fast), timed by the clock on others; auto: vsync on those, else audio",
         pacing_names);
 
     add("audio", "volume", T_INT, &cfg.volume, "100", "0-100", 0);

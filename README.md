@@ -625,10 +625,11 @@ skip.
 ## Frame pacing
 
 The games run at 58.96 Hz. With `pacing = auto` a ~60 Hz display is driven
-by vsync for perfectly smooth motion (the game runs 1.7% fast to match);
-other refresh rates are timed by the sound card at the original speed.
-`pacing = vsync` also keeps a 120 Hz or 144 Hz display tear-free, with the
-game timed by the clock at its own speed.
+by vsync for perfectly smooth motion at 60 frames a second (the game runs
+1.7% fast to match), and so is a 120, 180 or 240 Hz display, each frame
+shown for 2, 3 or 4 refreshes. Other refresh rates (144 Hz, 165 Hz) are
+timed by the sound card at the original speed. `pacing = vsync` also keeps
+those tear-free, with the game timed by the clock at its own speed.
 
 If vsync doesn't actually wait for the display (a graphics driver setting
 can force it off), the program notices within a few seconds, says "Vsync
@@ -637,8 +638,8 @@ menu shows Frame pacing as "not working". Choosing Frame pacing again tries
 vsync again.
 
 The performance overlay (F10) shows the frames shown per second (about 59
-in a game, or 60 on a ~60 Hz display with vsync pacing; menus run at the
-display's rate), the sound queued, and the time spent emulating a frame.
+in a game, or 60 on a ~60 or 120 Hz display with vsync pacing; menus run at
+the display's rate), the sound queued, and the time spent emulating a frame.
 LOAD is that time as a share of a frame: under 100% the PC keeps up.
 
 ## Building

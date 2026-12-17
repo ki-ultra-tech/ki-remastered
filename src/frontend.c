@@ -47,7 +47,8 @@ static uint32_t px[320 * 240];     // game image
 static uint32_t ov[320 * 240];     // overlay: messages, menu, input display
 
 static bool paused, step_once, fullscreen, muted, vsync;
-static bool vsync_lock;     // vsync on a ~60 Hz display: one game frame per refresh
+static bool vsync_lock;     // vsync on a ~60 Hz display (or 120, 180, 240): 60 game frames a second
+static int refreshes = 1;   // locked: display refreshes per game frame, 2 at 120 Hz
 static bool vsync_broken;   // vsync turned out not to wait for the display: audio pacing
 static bool focused = true;
 static bool apply_shader(void);
@@ -98,46 +99,76 @@ static double queued_ms(void)
 /* ---------------------------------------------------------------- */
 
 // On a ~60 Hz display, vsync runs one game frame per refresh (smooth, 1.7%
-// fast). Vsync on any other display stays tear-free but the game is timed by
-// the clock, at its own speed: one frame per refresh would run a 144 Hz
-// display at 2.4x. Auto uses vsync on ~60 Hz displays only. If vsync turns
-// out not to wait (a driver setting can force it off), audio pacing takes over.
+// fast). On a multiple of that (120, 180, 240 Hz) each frame is shown for as
+// many refreshes, for the same steady 60 a second. Vsync on any other display
+// stays tear-free but the game is timed by the clock, at its own speed: one
+// frame per refresh would run a 144 Hz display at 2.4x. Auto uses vsync on
+// displays it can lock to only. If vsync turns out not to wait (a driver
+// setting can force it off), audio pacing takes over.
 static void choose_pacing(void)
 {
     SDL_DisplayMode m;
     int idx = SDL_GetWindowDisplayIndex(win);
     display_hz = (idx >= 0 && SDL_GetCurrentDisplayMode(idx, &m) == 0 && m.refresh_rate) ? m.refresh_rate : 60;
     if (getenv("KI2_DISPLAY_HZ")) display_hz = atof(getenv("KI2_DISPLAY_HZ"));   // testing
-    bool sixty = display_hz >= 59 && display_hz <= 61;
+    int n = (int)(display_hz / 60 + 0.5);
+    bool sixty = n >= 1 && n <= 8 && display_hz / n >= 59 && display_hz / n <= 61;
     bool want = !vsync_broken && (cfg.pacing == PACING_VSYNC || (cfg.pacing == PACING_AUTO && sixty));
     bool lock = want && sixty;
-    if (want != vsync || lock != vsync_lock || !frame_count) {
+    if (!lock) n = 1;
+    if (want != vsync || lock != vsync_lock || n != refreshes || !frame_count) {
         vsync = want;
         vsync_lock = lock;
+        refreshes = n;
         video_set_vsync(vsync);
-        fprintf(stderr, "video: %.0f Hz display, %s pacing\n", display_hz,
-                lock ? "vsync" : vsync ? "vsync display, clock-timed" : "audio");
+        video_keep_frames(n > 1);
+        if (n > 1) fprintf(stderr, "video: %.0f Hz display, vsync pacing, each frame shown %d times\n", display_hz, n);
+        else fprintf(stderr, "video: %.0f Hz display, %s pacing\n", display_hz,
+                     lock ? "vsync" : vsync ? "vsync display, clock-timed" : "audio");
     }
+}
+
+static void present(const char *status);
+
+// The refreshes in between game frames, in locked pacing at 120 Hz and up
+static void show_again(int times)
+{
+    for (int k = 0; k < times; k++)
+        if (!video_repeat()) present(NULL);
 }
 
 // Called once per game frame in display-locked pacing. Vsync that works
 // can't present faster than the display refreshes; seeing far more for two
 // seconds running means it isn't waiting, and the game would run too fast.
+// Showing each frame for several refreshes, fewer means the display isn't
+// refreshing as fast as it says (a laptop's low power mode can hold a 120 Hz
+// screen at 60) or frames take too long to draw: the game would run slow,
+// and its sound, resampled for 60, would run dry. A gap (menu, pause, a
+// load) starts the count again.
 static void check_vsync(void)
 {
-    static uint64_t t0;
+    static uint64_t t0, last;
     static int frames, strikes;
     uint64_t now = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
-    if (!t0 || !focused || now - t0 > 2 * f) { t0 = now; frames = strikes = 0; return; }   // fresh start
+    bool gap = now - last > f / 10;
+    last = now;
+    if (!t0 || !focused || gap) { t0 = now; frames = strikes = 0; return; }   // fresh start
     frames++;
     if (now - t0 < f) return;
-    double rate = frames * (double)f / (double)(now - t0);
-    strikes = rate > display_hz * 1.25 + 5 ? strikes + 1 : 0;
+    double rate = frames * (double)f / (double)(now - t0), want = display_hz / refreshes;
+    bool fast = rate > want * 1.25 + 5, slow = refreshes > 1 && rate < want * 0.9;
+    strikes = fast || slow ? strikes + 1 : 0;
     t0 = now;
     frames = 0;
     if (strikes >= 2) {
-        fprintf(stderr, "video: vsync isn't waiting for the display (%.0f frames/s on %.0f Hz): audio pacing\n", rate, display_hz);
-        osd_message("Vsync isn't working here: timing by audio instead");
+        if (fast) {
+            fprintf(stderr, "video: vsync isn't waiting for the display (%.0f frames/s on %.0f Hz): audio pacing\n", rate, display_hz);
+            osd_message("Vsync isn't working here: timing by audio instead");
+        } else {
+            fprintf(stderr, "video: %.0f frames/s, not %.0f, showing each for %d refreshes at %.0f Hz: audio pacing\n",
+                    rate, want, refreshes, display_hz);
+            osd_message("Vsync can't keep 60 frames a second here: timing by audio instead");
+        }
         vsync_broken = true;
         strikes = 0;
         choose_pacing();
@@ -1771,6 +1802,7 @@ int frontend_main(void)
             stop_audio();
             present(more ? "<< REWIND" : "REWIND: NO MORE HISTORY");
             if (!vsync) SDL_Delay((uint32_t)(1000 / FRAME_HZ));
+            else show_again(refreshes - 1);
             next = SDL_GetPerformanceCounter();
             continue;
         }
@@ -1823,9 +1855,10 @@ int frontend_main(void)
             double err = (q - latency) / latency;
             if (err > 1) err = 1;
             if (err < -1) err = -1;
-            // locked: frames come display_hz times a second, so resample to match
-            pump_audio(false, (vsync_lock ? display_hz / FRAME_HZ : 1) * (1 + 0.005 * err));
+            // locked: frames come display_hz / refreshes times a second, so resample to match
+            pump_audio(false, (vsync_lock ? display_hz / refreshes / FRAME_HZ : 1) * (1 + 0.005 * err));
             present_ahead(ahead);
+            show_again(refreshes - 1);
         } else {
             emulate_frame();
             pump_audio(false, 1);

@@ -15,6 +15,11 @@ void video_present(const uint32_t *game, const uint32_t *overlay, int filter, in
 // The next video_present shows the game's own picture (not a menu or
 // progress screen): HD sprites (hd.h) may be drawn over it.
 void video_hd_frame(void);
+// Keep a copy of each frame shown, so video_repeat can show it again.
+void video_keep_frames(bool on);
+// Show the last frame again, on a display refresh with no new game frame.
+// False when there is none to show (then present the frame anew).
+bool video_repeat(void);
 const char *video_backend(void);
 // Tests: a hidden window with an OpenGL context, for offscreen drawing.
 bool video_open_offscreen(void);
