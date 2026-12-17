@@ -75,9 +75,9 @@ The remaster is being built in draft pull requests:
 |---|---|---|
 | HD art | Sprites, backgrounds, floors and shadows, extracted from your disk image, upscaled by an AI model on your GPU and redrawn at the screen's resolution | Working and experimental, attract mode included: [docs/hd-art.md](docs/hd-art.md) |
 | Effects | A glow round fires and sparks, soft shadows, and weather and air over the stages in depth layers | Working and experimental: [docs/glow-and-soft-shadows.md](docs/glow-and-soft-shadows.md), [docs/stage-life.md](docs/stage-life.md) |
-| Renderer hooks | Read-only hooks that show the renderer what each frame draws, and a translator test | [#2](https://github.com/x2c/KI-Remastered/pull/2) |
-| Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3, for anyone without an art pack | [#1](https://github.com/x2c/KI-Remastered/pull/1) |
-| Documentation | A page for every feature, and the house rules for contributors | [#5](https://github.com/x2c/KI-Remastered/pull/5) |
+| Renderer hooks | Read-only hooks that show the renderer what each frame draws, and a translator test | #2 |
+| Upscaling shaders | FSR 1, Super-xBR + FSR and NNEDI3, for anyone without an art pack | #1 |
+| Documentation | A page for every feature, and the house rules for contributors | #5 |
 | macOS | Builds and runs from source on Apple Silicon; a packaged app is still to do | Help wanted |
 | Display | CRT beam simulation for 120 and 240 Hz screens, variable refresh at the arcade's 58.96 Hz, a better sound resampler | Help wanted |
 | Online | Play without port forwarding, replays, spectating | Help wanted |
@@ -93,8 +93,8 @@ and moving off OpenGL.
 There are no KI Remastered releases yet, so build it from source. You need
 a C compiler (gcc or clang), SDL2 and python3:
 
-    git clone https://github.com/x2c/KI-Remastered
-    cd KI-Remastered
+    git clone https://github.com/ki-ultra-tech/ki-remastered
+    cd ki-remastered
     make
     ./ultracombo
 

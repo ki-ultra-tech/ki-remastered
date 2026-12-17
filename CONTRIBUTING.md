@@ -59,8 +59,8 @@ You need git, a C compiler (gcc or clang), SDL2 and python3:
 
 Fork the repository, then:
 
-    git clone https://github.com/<you>/KI-Remastered
-    cd KI-Remastered
+    git clone https://github.com/<you>/ki-remastered
+    cd ki-remastered
     make
     ./ultracombo
 

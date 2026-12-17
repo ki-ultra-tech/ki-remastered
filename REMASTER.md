@@ -40,7 +40,7 @@ draws every frame into a 16-bit framebuffer in RAM, so by the time the
 program has a frame, the fighters and the stage are already flattened into
 320×240 pixels.
 
-Upscaling shaders ([#1](https://github.com/x2c/KI-Remastered/pull/1): FSR 1,
+Upscaling shaders (#1: FSR 1,
 Super-xBR + FSR, NNEDI3) work on that flattened picture. They smooth edges,
 and they are the best look available until new art exists, but they can't
 add detail that isn't there. New art needs to know what the game drew:
@@ -54,7 +54,7 @@ which sprite, where, mirrored or scaled, and with which palette.
 2. **Hook them, read only.** The program translates the game's MIPS code to
    C on the player's machine (`recomp.c`, `rec_build.c`), so it can report
    every jump into a chosen routine with its arguments. The hooks in
-   [#2](https://github.com/x2c/KI-Remastered/pull/2) report the same calls
+   #2 report the same calls
    in the same order whether the game runs translated or on the interpreter.
    Collected over a frame, those calls are a display list.
 3. **HD renderer.** Draw each frame from its display list on the GPU at the
@@ -69,7 +69,7 @@ which sprite, where, mirrored or scaled, and with which palette.
 
 ## What has been found
 
-From the sprite spike in [#3](https://github.com/x2c/KI-Remastered/pull/3):
+From the sprite spike in #3:
 
 - **One blitter draws every sprite** in both games: fighters, floor
   shadows, HUD digits and names, glows and fire. It is at `880107a8` in
@@ -122,13 +122,13 @@ From the sprite spike in [#3](https://github.com/x2c/KI-Remastered/pull/3):
 
 | Phase | Work | Needs game files | Status |
 |---|---|---|---|
-| 0 | Upscaling shaders; check them on real frames | To check | Draft [#1](https://github.com/x2c/KI-Remastered/pull/1) |
-| 1 | macOS: native build, then a packaged app; regression hashes on the Mac | To check | Builds and runs from source; first-launch compilers work with [#2](https://github.com/x2c/KI-Remastered/pull/2); app still to do (help wanted) |
+| 0 | Upscaling shaders; check them on real frames | To check | Draft #1 |
+| 1 | macOS: native build, then a packaged app; regression hashes on the Mac | To check | Builds and runs from source; first-launch compilers work with #2; app still to do (help wanted) |
 | 2 | Display and sound: CRT beam simulator, variable refresh, resampler | No | Help wanted |
-| 3 | Find the draw routines: sprites, then backgrounds and floors | Yes | Done for sprites, backdrops, stage videos, floors and shadows, draft [#3](https://github.com/x2c/KI-Remastered/pull/3) |
-| 4 | Display list and HD renderer, sprites first | Yes | Working, experimental, draft [#3](https://github.com/x2c/KI-Remastered/pull/3) (on the hooks in [#2](https://github.com/x2c/KI-Remastered/pull/2)) |
-| 5 | Local art pack builder: extract, upscale, review | Yes | Extraction from the disk image and upscaling with Real-ESRGAN or OpenModelDB models, draft [#3](https://github.com/x2c/KI-Remastered/pull/3); model choice and review continue |
-| 6 | Backgrounds and floors in the HD renderer and packs | Yes | Working, experimental, draft [#3](https://github.com/x2c/KI-Remastered/pull/3); a few animated skies stay native |
+| 3 | Find the draw routines: sprites, then backgrounds and floors | Yes | Done for sprites, backdrops, stage videos, floors and shadows, draft #3 |
+| 4 | Display list and HD renderer, sprites first | Yes | Working, experimental, draft #3 (on the hooks in #2) |
+| 5 | Local art pack builder: extract, upscale, review | Yes | Extraction from the disk image and upscaling with Real-ESRGAN or OpenModelDB models, draft #3; model choice and review continue |
+| 6 | Backgrounds and floors in the HD renderer and packs | Yes | Working, experimental, draft #3; a few animated skies stay native |
 | 7 | Widescreen, stage by stage | Yes | Planned |
 | Alongside | Online play; music replacement | Partly | Help wanted |
 
